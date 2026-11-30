@@ -241,7 +241,8 @@ class StudentDashboard extends Component
 
     public function savePushSubscription(array $subscription): void
     {
-        if (! isset($subscription['endpoint'])) {
+        if (empty($subscription['endpoint']) || empty($subscription['keys']['p256dh']) || empty($subscription['keys']['auth'])) {
+            $this->dispatch('push-test-result', message: 'გამოწერა არასრულია (გასაღებები არ მოვიდა). გამორთე და ხელახლა ჩართე გადამრთველი.');
             return;
         }
 
@@ -284,25 +285,35 @@ class StudentDashboard extends Component
                     'tag' => 'push-test',
                 ], JSON_UNESCAPED_UNICODE);
 
-                foreach ($subs as $s) {
-                    $webPush->queueNotification(Subscription::create([
-                        'endpoint' => $s->endpoint,
-                        'publicKey' => $s->public_key,
-                        'authToken' => $s->auth_token,
-                        'contentEncoding' => $s->content_encoding ?: 'aes128gcm',
-                    ]), $payload);
-                }
-
                 $ok = 0;
                 $errors = [];
-                foreach ($webPush->flush() as $report) {
-                    if ($report->isSuccess()) {
-                        $ok++;
-                    } else {
-                        $errors[] = $report->getReason();
-                        if ($report->isSubscriptionExpired()) {
-                            DB::table('push_subscriptions')->where('endpoint', $report->getEndpoint())->delete();
+                foreach ($subs as $s) {
+                    $bad = fn ($v, $len) => ! $v || strlen((string) base64_decode(strtr($v, '-_', '+/'))) !== $len;
+                    if ($bad($s->public_key, 65) || $bad($s->auth_token, 16)) {
+                        // ცუდი/ძველი გამოწერა: ვშლით, რომ ტესტი არ გაფუჭდეს
+                        DB::table('push_subscriptions')->where('id', $s->id ?? 0)->orWhere('endpoint', $s->endpoint)->delete();
+                        $errors[] = 'ერთ მოწყობილობას გამოწერის გასაღებები არასწორი ჰქონდა და წაიშალა. გამორთე და ხელახლა ჩართე გადამრთველი ამ მოწყობილობაზე';
+                        continue;
+                    }
+                    try {
+                        $webPush->queueNotification(Subscription::create([
+                            'endpoint' => $s->endpoint,
+                            'publicKey' => $s->public_key,
+                            'authToken' => $s->auth_token,
+                            'contentEncoding' => $s->content_encoding ?: 'aes128gcm',
+                        ]), $payload);
+                        foreach ($webPush->flush() as $report) {
+                            if ($report->isSuccess()) {
+                                $ok++;
+                            } else {
+                                $errors[] = $report->getReason();
+                                if ($report->isSubscriptionExpired()) {
+                                    DB::table('push_subscriptions')->where('endpoint', $report->getEndpoint())->delete();
+                                }
+                            }
                         }
+                    } catch (\Throwable $e) {
+                        $errors[] = mb_substr($e->getMessage(), 0, 160);
                     }
                 }
 

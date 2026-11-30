@@ -40,7 +40,7 @@
     <meta name="twitter:url" content="{{ url()->current() }}">
     <meta name="twitter:title" content="{{ $title ?? 'Vopi Platform - სტუდენტური პლატფორმა' }}">
     <meta name="twitter:description" content="{{ $description ?? 'შექმენით ანგარიში და მართეთ სასწავლო პროცესი AI-სთან ერთად Vopi Platform-ზე.' }}">
-    <meta name="twitter:image" content="{{ asset('images/banner.png') }}">
+    <meta name="twitter:image" content="{{ asset('images/logo.png') }}}">
 
     <script>
         if ('serviceWorker' in navigator) {

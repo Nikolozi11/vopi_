@@ -178,8 +178,9 @@
         .pd-slots { display: flex; flex-direction: column; }
         .pd-slot { flex: 1; width: 100%; border-radius: 8px; position: relative; transition: background-color .12s; }
         .pd-slot + .pd-slot { border-top: 1px dashed var(--line); border-radius: 0 0 8px 8px; }
-        .pd-slot:hover { background: var(--brand-soft); }
-        .pd-slot:hover::after { content: '+'; position: absolute; left: .6rem; top: 50%; transform: translateY(-50%); color: var(--brand); font-weight: 700; font-size: 1.1rem; }
+        .pd-slot.busy { cursor: not-allowed; }
+        button.pd-slot:hover { background: var(--brand-soft); }
+        button.pd-slot:hover::after { content: '+'; position: absolute; left: .6rem; top: 50%; transform: translateY(-50%); color: var(--brand); font-weight: 700; font-size: 1.1rem; }
         .pd-layer { position: absolute; top: 0; bottom: 0; left: 3.2rem; right: 0; pointer-events: none; }
         .pd-band { position: absolute; left: 0; right: 0; background: var(--ks); border-left: 3px solid var(--k); opacity: .75; border-radius: 6px; padding: .15rem .5rem; font-size: .72rem; color: var(--muted); overflow: hidden; }
         .pd-ev { position: absolute; pointer-events: auto; text-align: left; overflow: hidden; padding: .3rem .5rem; border-radius: 10px; border-left: 4px solid var(--k);
@@ -366,8 +367,18 @@
                             <div class="pd-hour" wire:key="h-{{ $h }}">
                                 <span class="pd-hlab">{{ sprintf('%02d:00', $h) }}</span>
                                 <div class="pd-slots">
-                                    <button type="button" class="pd-slot" wire:click="openNew('{{ $day['key'] }}', '{{ sprintf('%02d:00', $h) }}')" aria-label="დაამატე {{ sprintf('%02d:00', $h) }}-ზე"></button>
-                                    <button type="button" class="pd-slot" wire:click="openNew('{{ $day['key'] }}', '{{ sprintf('%02d:30', $h) }}')" aria-label="დაამატე {{ sprintf('%02d:30', $h) }}-ზე"></button>
+                                    @foreach([0, 30] as $mm)
+                                        @php
+                                            $ss = $h * 60 + $mm; $se = $ss + 30;
+                                            $busy = collect($day['bands'])->contains(fn ($b) => $b['sm'] < $se && $b['em'] > $ss);
+                                            $tm = sprintf('%02d:%02d', $h, $mm);
+                                        @endphp
+                                        @if($busy)
+                                            <div class="pd-slot busy" aria-hidden="true"></div>
+                                        @else
+                                            <button type="button" class="pd-slot" wire:click="openNew('{{ $day['key'] }}', '{{ $tm }}')" aria-label="დაამატე {{ $tm }}-ზე"></button>
+                                        @endif
+                                    @endforeach
                                 </div>
                             </div>
                         @endfor
@@ -533,8 +544,7 @@
                     <button type="submit" class="pd-btn" wire:loading.attr="disabled" wire:target="saveTask">{{ $editingId ? 'შენახვა' : 'დამატება განრიგში' }}</button>
 
                     @if($editingId)
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:.6rem">
-                            <button type="button" wire:click="toggleTaskCompletion({{ $editingId }})" class="pd-btn ghost">{!! $ic($I['check']) !!} შესრულებულია</button>
+                        <div>
                             <button type="button" wire:click="deleteTask({{ $editingId }})" wire:confirm="წავშალოთ დავალება?" class="pd-btn danger">{!! $ic($I['trash']) !!} წაშლა</button>
                         </div>
                     @endif
