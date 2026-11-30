@@ -263,8 +263,8 @@ class StudentDashboard extends Component
     public function sendTestPush(): void
     {
         $subs = DB::table('push_subscriptions')->where('user_id', Auth::id())->get();
-        $public = config('services.vapid.public');
-        $private = config('services.vapid.private');
+        $public = trim((string) config('services.vapid.public'), " \t\n\r\"'");
+        $private = trim((string) config('services.vapid.private'), " \t\n\r\"'");
 
         if ($subs->isEmpty()) {
             $msg = 'ამ ანგარიშზე გამოწერა შენახული არ არის. ჯერ ჩართე შეხსენებების გადამრთველი.';
@@ -313,7 +313,7 @@ class StudentDashboard extends Component
                             }
                         }
                     } catch (\Throwable $e) {
-                        $errors[] = mb_substr($e->getMessage(), 0, 160);
+                        $errors[] = 'სერვერი: ' . class_basename($e) . ': ' . mb_substr($e->getMessage(), 0, 160) . ' [' . basename($e->getFile()) . ':' . $e->getLine() . ']';
                     }
                 }
 
@@ -321,7 +321,7 @@ class StudentDashboard extends Component
                     ? "გაიგზავნა {$ok} მოწყობილობაზე. რამდენიმე წამში უნდა მოვიდეს."
                     : 'ვერ გაიგზავნა: ' . implode(' | ', array_unique($errors)) . ' (თუ გამოწერა ამოიწურა, გამორთე და ხელახლა ჩართე გადამრთველი)';
             } catch (\Throwable $e) {
-                $msg = 'შეცდომა: ' . $e->getMessage();
+                $msg = 'სერვერის შეცდომა: ' . class_basename($e) . ': ' . $e->getMessage() . ' [' . basename($e->getFile()) . ':' . $e->getLine() . ']';
             }
         }
 

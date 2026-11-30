@@ -555,8 +555,8 @@
 
     {{-- მცურავი ღილაკები --}}
     <div class="pd-fabs" style="{{ $isChatOpen ? 'display:none' : '' }}">
-        <button type="button" wire:click="openNew('{{ $addDate }}', '{{ $defaultTime }}')" class="pd-fab add" aria-label="ახალი დავალება">{!! $ic($I['plus'], 'pd-ic') !!}</button>
-        <button type="button" wire:click="toggleChat" class="pd-fab chat" aria-label="ასისტენტის გახსნა">{!! $ic($I['chat'], 'pd-ic') !!}</button>
+        <button type="button" wire:click="openNew('{{ $addDate }}', '{{ $defaultTime }}')" class="pd-fab add" aria-label="ახალი დავალება">{!! $ic($I['plus'], 'pd-ic') !!}<span>დავალება</span></button>
+        <button type="button" wire:click="toggleChat" class="pd-fab chat" aria-label="ასისტენტის გახსნა">{!! $ic($I['chat'], 'pd-ic') !!}<span>ასისტენტი</span></button>
     </div>
 
     {{-- ჩატი --}}
@@ -734,7 +734,7 @@
                     alert('მაღვიძარა გათიშულია!');
                 }
             } catch (error) {
-                alert('შეცდომა: ' + error.message);
+                alert('ბრაუზერის შეცდომა: ' + (error.name || '') + ': ' + error.message);
                 console.error(error);
                 checkbox.checked = !checkbox.checked;
             }
