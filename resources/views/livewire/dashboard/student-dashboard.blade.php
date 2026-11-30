@@ -239,6 +239,7 @@
         .pd-type input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 2px; }
         .pd-durs { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .5rem; }
         .pd-durs button { padding: .35rem .75rem; border-radius: 999px; background: var(--surface2); font-size: .8rem; font-weight: 600; color: var(--muted); }
+        .pd-durs button.on { background: var(--brand); color: #fff; }
         .pd-durs button:hover { background: var(--brand-soft); color: var(--brand); }
         .pd-btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; width: 100%; height: 3rem; border-radius: 14px; background: var(--brand); color: #fff; font-weight: 700; font-size: .95rem; transition: filter .15s, transform .1s; }
         .pd-btn:hover { filter: brightness(1.08); }
@@ -473,10 +474,18 @@
     @if($sheetOpen)
         <div class="pd-overlay" wire:click.self="closeSheet">
             <div class="pd-sheet" role="dialog" aria-label="{{ $editingId ? 'დავალების რედაქტირება' : 'ახალი დავალება' }}"
-                 x-data="{ dur(m) { const s = this.$refs.start.value; if (!s) return; const [h, mi] = s.split(':').map(Number);
-                           const t = Math.min(h * 60 + mi + m, 1439); const e = this.$refs.end;
-                           e.value = String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
-                           e.dispatchEvent(new Event('input', { bubbles: true })); } }">
+                 x-data="{
+                    d: null,
+                    toMin(v) { if (!v) return null; const a = v.split(':').map(Number); return a[0] * 60 + a[1]; },
+                    fmt(t) { t = Math.max(0, Math.min(t, 1439)); return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); },
+                    put(ref, v) { ref.value = v; ref.dispatchEvent(new Event('input', { bubbles: true })); },
+                    pick(m) { this.d = m; this.apply(); },
+                    apply() { const s = this.toMin(this.$refs.start.value); if (s === null || !this.d) return; this.put(this.$refs.end, this.fmt(s + this.d)); },
+                    now() { const n = new Date(); const t = Math.ceil((n.getHours() * 60 + n.getMinutes()) / 5) * 5; this.put(this.$refs.start, this.fmt(t)); this.apply(); },
+                    len() { const s = this.toMin(this.$refs.start.value), e = this.toMin(this.$refs.end.value); return (s === null || e === null || e <= s) ? null : e - s; },
+                    label() { const l = this.len(); if (!l) return ''; const h = Math.floor(l / 60), m = l % 60; return (h ? h + ' სთ ' : '') + (m ? m + ' წთ' : ''); }
+                 }"
+                 x-init="$nextTick(() => { const l = len(); d = [30, 45, 60, 90, 120].includes(l) ? l : null; })">
                 <div class="pd-grab"></div>
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.9rem">
                     <h2 style="font-weight:700;font-size:1.1rem">{{ $editingId ? 'დავალების რედაქტირება' : 'ახალი დავალება' }}</h2>
@@ -517,23 +526,26 @@
                     <div>
                         <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem">
                             <div>
-                                <label class="pd-label" for="f-start">დაწყება</label>
-                                <input id="f-start" x-ref="start" type="time" wire:model="start" class="pd-field">
+                                <div style="display:flex;align-items:center;justify-content:space-between">
+                                    <label class="pd-label" for="f-start">დაწყება</label>
+                                    <button type="button" @click="now()" class="pd-link" style="margin-bottom:.3rem">ახლა</button>
+                                </div>
+                                <input id="f-start" x-ref="start" type="time" step="300" wire:model="start" @input="apply()" class="pd-field">
                                 @error('start') <span class="pd-err">{{ $message }}</span> @enderror
                             </div>
                             <div>
                                 <label class="pd-label" for="f-end">დასრულება</label>
-                                <input id="f-end" x-ref="end" type="time" wire:model="end" class="pd-field">
+                                <input id="f-end" x-ref="end" type="time" step="300" wire:model="end" @input="d = [30,45,60,90,120].includes(len()) ? len() : null" class="pd-field">
                                 @error('end') <span class="pd-err">{{ $message }}</span> @enderror
                             </div>
                         </div>
-                        <div class="pd-durs" aria-label="ხანგრძლივობა">
-                            <button type="button" @click="dur(30)">30 წთ</button>
-                            <button type="button" @click="dur(45)">45 წთ</button>
-                            <button type="button" @click="dur(60)">1 სთ</button>
-                            <button type="button" @click="dur(90)">1.5 სთ</button>
-                            <button type="button" @click="dur(120)">2 სთ</button>
+                        <span class="pd-label" style="margin-top:.8rem">რამდენ ხანს?</span>
+                        <div class="pd-durs" style="margin-top:0" aria-label="ხანგრძლივობა">
+                            @foreach([30 => '30 წთ', 45 => '45 წთ', 60 => '1 სთ', 90 => '1.5 სთ', 120 => '2 სთ'] as $m => $lab)
+                                <button type="button" @click="pick({{ $m }})" :class="d === {{ $m }} ? 'on' : ''">{{ $lab }}</button>
+                            @endforeach
                         </div>
+                        <p class="pd-hint" x-show="label()" style="margin-top:.5rem">ხანგრძლივობა: <b x-text="label()"></b></p>
                     </div>
 
                     @if($conflictWarnings)
@@ -558,8 +570,10 @@
 
     {{-- მცურავი ღილაკები --}}
     <div class="pd-fabs" style="{{ $isChatOpen ? 'display:none' : '' }}">
-        <button type="button" wire:click="openNew('{{ $addDate }}', '{{ $defaultTime }}')" class="pd-fab add" aria-label="ახალი დავალება">{!! $ic($I['plus'], 'pd-ic') !!}<span>დავალება</span></button>
-        <button type="button" wire:click="toggleChat" class="pd-fab chat" aria-label="ასისტენტის გახსნა">{!! $ic($I['chat'], 'pd-ic') !!}<span>ასისტენტი</span></button>
+        <button type="button" x-data @click="(() => { const n = new Date(), p = v => String(v).padStart(2, '0'); const today = n.getFullYear() + '-' + p(n.getMonth() + 1) + '-' + p(n.getDate());
+                const t = Math.min(Math.ceil((n.getHours() * 60 + n.getMinutes()) / 5) * 5, 1380);
+                const d = '{{ $addDate }}'; $wire.openNew(d === today ? d : d, d === today ? p(Math.floor(t / 60)) + ':' + p(t % 60) : '{{ $defaultTime }}'); })()" class="pd-fab add" aria-label="ახალი დავალება">{!! $ic($I['plus'], 'pd-ic') !!}</button>
+        <button type="button" wire:click="toggleChat" class="pd-fab chat" aria-label="ასისტენტის გახსნა">{!! $ic($I['chat'], 'pd-ic') !!}</button>
     </div>
 
     {{-- ჩატი --}}
