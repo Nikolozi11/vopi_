@@ -188,6 +188,9 @@
         .pd-ev:hover { transform: scale(1.015); z-index: 3; }
         .pd-ev b { display: block; font-size: .82rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; }
         .pd-ev small { display: block; font-size: .7rem; color: var(--muted); }
+        .pd-ev.short { display: flex; align-items: center; gap: .5rem; padding: 0 .5rem; white-space: nowrap; }
+        .pd-ev.short b { flex: 0 1 auto; min-width: 0; font-size: .8rem; }
+        .pd-ev.short small { flex: 0 0 auto; }
         .pd-ev.done { opacity: .55; }
         .pd-ev.done b { text-decoration: line-through; }
         .pd-now { position: absolute; left: 3.2rem; right: 0; height: 2px; background: var(--danger); pointer-events: none; z-index: 4; }
@@ -394,9 +397,9 @@
                             @foreach($day['events'] as $e)
                                 @php $t = $e['task']; @endphp
                                 <button type="button" wire:key="ev-{{ $t->id }}" wire:click="editTask({{ $t->id }})"
-                                        class="pd-ev k-{{ $kind[$t->type] ?? 'task' }} {{ $t->is_completed ? 'done' : '' }}"
+                                        class="pd-ev k-{{ $kind[$t->type] ?? 'task' }} {{ $t->is_completed ? 'done' : '' }} {{ ($e['em'] - $e['sm']) < 40 ? 'short' : '' }}"
                                         style="top: calc(var(--hh) * {{ ($e['sm'] - $day['hStart'] * 60) / 60 }});
-                                               height: calc(var(--hh) * {{ max(0.4, ($e['em'] - $e['sm']) / 60) }} - 2px);
+                                               height: calc(var(--hh) * {{ max(0.5, ($e['em'] - $e['sm']) / 60) }} - 2px);
                                                left: calc({{ $e['lane'] }} / {{ $e['lanes'] }} * 100% + 2px);
                                                width: calc(100% / {{ $e['lanes'] }} - 4px);">
                                     <b>{{ $t->title }}</b>
