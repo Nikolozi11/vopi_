@@ -33,6 +33,7 @@
     <meta property="og:image" content="{{ asset('images/banner.png') }}">
     <meta property="og:site_name" content="Vopi Platform">
     <meta property="og:locale" content="ka_GE">
+    <meta property="fb:app_id" content="1561583662447317">
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image">
