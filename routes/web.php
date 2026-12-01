@@ -8,6 +8,7 @@ use App\Console\Commands\SendTaskAlarms;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Models\Task;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 use App\Http\Middleware\CheckRole;
 
@@ -37,3 +38,20 @@ Route::get('/alarm/stop/{task}/{token}', function (int $task, string $token) {
 
     return response()->noContent();
 })->name('alarm.stop');
+
+// შეტყობინებიდან "შევასრულე": ნიშნავს დავალებას შესრულებულად და აჩერებს მაღვიძარას
+Route::get('/alarm/done/{task}/{token}', function (int $task, string $token) {
+    abort_unless(hash_equals(SendTaskAlarms::doneToken($task), $token), 403);
+    Task::whereKey($task)->update(['is_completed' => true, 'notify_count' => 99]);
+
+    return response()->noContent();
+})->name('alarm.done');
+
+// გარე სერვისი (cron-job.org / UptimeRobot) ყოველ წუთს ამ ბმულს ხსნის: ერთდროულად აღვიძებს სერვერს და ამოწმებს მაღვიძარებს
+Route::get('/cron/tick', function () {
+    $token = (string) env('CRON_TOKEN');
+    abort_unless($token !== '' && hash_equals($token, (string) request('token')), 403);
+    Artisan::call('tasks:send-alarms');
+
+    return response(trim(Artisan::output()) ?: 'ok');
+});

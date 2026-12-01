@@ -12,18 +12,23 @@ self.addEventListener('push', (event) => {
     event.waitUntil(
         self.registration.showNotification(data.title || 'Vopi', {
             body: data.body || '',
-            icon: '/images/logo.png',
-            badge: '/images/logo.png',
+            icon: '/images/icon-192.png',
+            badge: '/images/icon-192.png',
             tag: data.tag || 'vopi-task',
             renotify: true,                       // ყოველ გამეორებაზე თავიდან დარეკოს
             requireInteraction: true,             // არ ქრება, სანამ არ დააჭერ
             silent: false,
             vibrate: [600, 200, 600, 200, 600, 200, 1000],
-            data: { url: data.url || '/dashboard', stop_url: data.stop_url || null },
-            actions: [
-                { action: 'stop', title: 'გაჩერება' },
-                { action: 'open', title: 'გახსნა' },
-            ],
+            data: { url: data.url || '/dashboard', stop_url: data.stop_url || null, done_url: data.done_url || null },
+            actions: data.done_url
+                ? [
+                    { action: 'done', title: '✔ შევასრულე' },
+                    { action: 'notdone', title: '✖ ვერ შევასრულე' },
+                ]
+                : [
+                    { action: 'stop', title: 'გაჩერება' },
+                    { action: 'open', title: 'გახსნა' },
+                ],
         })
     );
 });
@@ -33,7 +38,12 @@ self.addEventListener('notificationclick', (event) => {
     const d = event.notification.data || {};
     const stop = d.stop_url ? fetch(d.stop_url, { mode: 'no-cors' }).catch(() => {}) : Promise.resolve();
 
-    if (event.action === 'stop') {
+    if (event.action === 'done' && d.done_url) {
+        event.waitUntil(fetch(d.done_url, { mode: 'no-cors' }).catch(() => {}));
+        return;
+    }
+
+    if (event.action === 'stop' || event.action === 'notdone') {
         event.waitUntil(stop);
         return;
     }
