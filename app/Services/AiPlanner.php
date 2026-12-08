@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Support\Usage;
+
 use App\Models\Task;
 use App\Models\User;
 use Carbon\Carbon;
@@ -281,6 +283,8 @@ PROMPT;
             'is_completed' => false,
         ]);
 
+        Usage::log('task_ai', $user->id);
+
         return ['id' => $task->id, 'title' => $title, 'start' => $start->format('Y-m-d H:i'), 'end' => $end->format('H:i')];
     }
 
@@ -323,6 +327,9 @@ PROMPT;
             }
             $data['start_time'] = $start;
             $data['end_time'] = $end;
+            $data['notified_at'] = null; // ახალ დროზე შეხსენება თავიდან გაიგზავნოს
+            $data['start_notified_at'] = null;
+            $data['notify_count'] = 0;
         }
 
         $task->update($data);

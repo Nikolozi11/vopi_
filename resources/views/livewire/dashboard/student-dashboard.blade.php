@@ -269,6 +269,21 @@
         @keyframes pd-pulse { 50% { opacity: .55; } }
         .pd-iconbtn { width: 2.4rem; height: 2.4rem; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; color: var(--muted); flex-shrink: 0; }
         .pd-iconbtn:hover { background: var(--surface2); color: var(--brand); }
+
+        /* ---------- მაღვიძარა (ზარი ეკრანზე) ---------- */
+        .pd-alarm { position: fixed; inset: 0; z-index: 10000; background: rgba(8,10,24,.75); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+        .pd-alarm-box { width: 100%; max-width: 26rem; background: var(--surface); color: var(--ink); border-radius: 26px; padding: 1.4rem; text-align: center; box-shadow: 0 30px 80px -20px rgba(0,0,0,.7); animation: pd-ring 1s ease-in-out infinite; }
+        @keyframes pd-ring { 0%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-1.5deg); } 20%, 40% { transform: rotate(1.5deg); } 50% { transform: rotate(0); } }
+        @media (prefers-reduced-motion: reduce) { .pd-alarm-box { animation: none; } }
+        .pd-alarm-bell { width: 3.6rem; height: 3.6rem; border-radius: 50%; background: var(--brand-soft); color: var(--brand); display: inline-flex; align-items: center; justify-content: center; margin-bottom: .7rem; }
+        .pd-alarm-bell svg { width: 1.8rem; height: 1.8rem; }
+        .pd-alarm h2 { font-family: 'Noto Serif Georgian', Georgia, serif; font-size: 1.4rem; line-height: 1.25; overflow-wrap: anywhere; }
+        .pd-alarm p { color: var(--muted); font-size: .9rem; margin-top: .3rem; overflow-wrap: anywhere; }
+        .pd-alarm-q { margin: 1rem 0 .9rem; font-weight: 700; }
+        .pd-alarm-btns { display: grid; gap: .6rem; }
+        .pd-btn.good { background: #1FA971; }
+        .pd-btn.bad { background: var(--danger); }
+        .pd-toast { position: fixed; z-index: 10001; left: 50%; transform: translateX(-50%); top: 1rem; max-width: calc(100% - 2rem); background: var(--brand); color: #fff; padding: .7rem 1rem; border-radius: 14px; font-weight: 600; font-size: .9rem; box-shadow: 0 14px 30px -10px rgba(0,0,0,.5); }
     </style>
 
     <div class="pd-wrap">
@@ -572,8 +587,8 @@
     <div class="pd-fabs" style="{{ $isChatOpen ? 'display:none' : '' }}">
         <button type="button" x-data @click="(() => { const n = new Date(), p = v => String(v).padStart(2, '0'); const today = n.getFullYear() + '-' + p(n.getMonth() + 1) + '-' + p(n.getDate());
                 const t = Math.min(Math.ceil((n.getHours() * 60 + n.getMinutes()) / 5) * 5, 1380);
-                const d = '{{ $addDate }}'; $wire.openNew(d === today ? d : d, d === today ? p(Math.floor(t / 60)) + ':' + p(t % 60) : '{{ $defaultTime }}'); })()" class="pd-fab add" aria-label="ახალი დავალება">{!! $ic($I['plus'], 'pd-ic') !!}</button>
-        <button type="button" wire:click="toggleChat" class="pd-fab chat" aria-label="ასისტენტის გახსნა">{!! $ic($I['chat'], 'pd-ic') !!}</button>
+                const d = '{{ $addDate }}'; $wire.openNew(d === today ? d : d, d === today ? p(Math.floor(t / 60)) + ':' + p(t % 60) : '{{ $defaultTime }}'); })()" class="pd-fab add" aria-label="ახალი დავალება">{!! $ic($I['plus'], 'pd-ic') !!}<span>დავალება</span></button>
+        <button type="button" wire:click="toggleChat" class="pd-fab chat" aria-label="ასისტენტის გახსნა">{!! $ic($I['chat'], 'pd-ic') !!}<span>ასისტენტი</span></button>
     </div>
 
     {{-- ჩატი --}}
@@ -620,6 +635,32 @@
         </div>
     @endif
 
+
+    {{-- მაღვიძარას მონაცემები და ფანჯარა (მუშაობს, სანამ აპი ან ჩანართი ღიაა) --}}
+    <div id="vp-alarm-data" data-alarms="{{ $alarms->toJson(JSON_UNESCAPED_UNICODE) }}" hidden></div>
+    <div x-data="vopiAlarm()" x-init="start()" wire:ignore.self>
+        <template x-if="toast">
+            <div class="pd-toast" role="status" x-text="toast"></div>
+        </template>
+        <template x-if="cur">
+            <div class="pd-alarm" role="alertdialog" aria-live="assertive">
+                <div class="pd-alarm-box">
+                    <div class="pd-alarm-bell">{!! $ic($I['bell']) !!}</div>
+                    <h2 x-text="cur.title"></h2>
+                    <p x-text="cur.time"></p>
+                    <p x-show="cur.description" x-text="cur.description"></p>
+                    <div class="pd-alarm-q">დრო ამოიწურა. შეასრულე დავალება?</div>
+                    <div class="pd-alarm-btns">
+                        <button type="button" class="pd-btn good" @click="answer(true)">{!! $ic($I['check']) !!} შევასრულე</button>
+                        <button type="button" class="pd-btn bad" @click="answer(false)">{!! $ic($I['close']) !!} ვერ შევასრულე</button>
+                        <button type="button" class="pd-btn ghost" @click="snooze()">{!! $ic($I['clock']) !!} 5 წუთში შემახსენე</button>
+                    </div>
+                    <p x-show="muted" style="margin-top:.8rem">ხმისთვის ეკრანზე ერთხელ დააჭირე</p>
+                </div>
+            </div>
+        </template>
+    </div>
+
     {{-- სკრიპტები --}}
     <script>
         window.addEventListener('push-test-result', (e) => alert(e.detail.message));
@@ -643,6 +684,102 @@
             ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
             ctx.drawImage(bmp, 0, 0, c.width, c.height);
             return new Promise((res) => c.toBlob(res, 'image/jpeg', quality));
+        }
+
+
+        function vopiAlarm() {
+            const KEY = 'vopi_alarm_state';
+            const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } };
+            const save = (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} };
+            const hm = (iso) => { const d = new Date(iso); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+            return {
+                cur: null, toast: '', muted: false, ctx: null, ringTimer: null, titleTimer: null, baseTitle: document.title,
+                start() {
+                    if (window.__vopiAlarmOn) return;       // ერთი გამშვები გვერდზე
+                    window.__vopiAlarmOn = true;
+                    const unlock = () => { this.audio(); document.removeEventListener('click', unlock); document.removeEventListener('touchstart', unlock); };
+                    document.addEventListener('click', unlock);
+                    document.addEventListener('touchstart', unlock);
+                    setInterval(() => this.tick(), 3000);
+                    this.tick();
+                },
+                audio() {
+                    try {
+                        this.ctx = this.ctx || new (window.AudioContext || window.webkitAudioContext)();
+                        if (this.ctx.state === 'suspended') this.ctx.resume();
+                        this.muted = this.ctx.state !== 'running';
+                    } catch (e) { this.muted = true; }
+                },
+                beep() {
+                    if (!this.ctx || this.ctx.state !== 'running') { this.muted = true; return; }
+                    this.muted = false;
+                    const t0 = this.ctx.currentTime;
+                    [0, 0.25, 0.5].forEach((o) => {
+                        const osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+                        osc.type = 'square'; osc.frequency.value = 880;
+                        g.gain.setValueAtTime(0.0001, t0 + o);
+                        g.gain.exponentialRampToValueAtTime(0.35, t0 + o + 0.02);
+                        g.gain.exponentialRampToValueAtTime(0.0001, t0 + o + 0.2);
+                        osc.connect(g).connect(this.ctx.destination);
+                        osc.start(t0 + o); osc.stop(t0 + o + 0.22);
+                    });
+                },
+                ring() {
+                    this.audio();
+                    this.beep();
+                    this.ringTimer = setInterval(() => { this.audio(); this.beep(); if (navigator.vibrate) navigator.vibrate([500, 200, 500]); }, 1500);
+                    let on = false;
+                    this.titleTimer = setInterval(() => { on = !on; document.title = on ? '⏰ ' + this.cur.title : this.baseTitle; }, 800);
+                },
+                quiet() {
+                    clearInterval(this.ringTimer); clearInterval(this.titleTimer);
+                    this.ringTimer = this.titleTimer = null;
+                    document.title = this.baseTitle;
+                },
+                notify(a) {
+                    if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+                    const opts = { body: a.time + (a.description ? '\n' + a.description : ''), icon: '/images/icon-192.png', tag: 'local-' + a.id, requireInteraction: true, vibrate: [500, 200, 500] };
+                    if (navigator.serviceWorker) navigator.serviceWorker.ready.then((r) => r.showNotification('⏰ ' + a.title, opts)).catch(() => {});
+                },
+                tick() {
+                    const el = document.getElementById('vp-alarm-data');
+                    if (!el) return;
+                    let list = [];
+                    try { list = JSON.parse(el.dataset.alarms || '[]'); } catch (e) {}
+                    const now = Date.now(), st = load();
+                    for (const a of list) {
+                        const s = new Date(a.start).getTime(), e = new Date(a.end).getTime();
+                        const rec = st[a.id] || {};
+                        // დაწყების პატარა შეხსენება
+                        if (s <= now && now - s < 90000 && !rec.started) {
+                            rec.started = true; st[a.id] = rec; save(st);
+                            this.toast = 'დაიწყო: ' + a.title; setTimeout(() => this.toast = '', 6000);
+                            this.audio(); this.beep();
+                        }
+                        // დასრულება: ზარი, სანამ არ აირჩევ
+                        const due = e <= now && !rec.done && (!rec.snooze || rec.snooze <= now);
+                        if (due && !this.cur) {
+                            this.cur = { id: a.id, title: a.title, description: a.description, time: hm(a.start) + '–' + hm(a.end) };
+                            this.ring();
+                            this.notify(this.cur);
+                            break;
+                        }
+                    }
+                },
+                answer(done) {
+                    if (!this.cur) return;
+                    const id = this.cur.id, st = load();
+                    st[id] = Object.assign(st[id] || {}, { done: true }); save(st);
+                    this.quiet(); this.cur = null;
+                    this.$wire.resolveAlarm(id, done);
+                },
+                snooze() {
+                    if (!this.cur) return;
+                    const st = load();
+                    st[this.cur.id] = Object.assign(st[this.cur.id] || {}, { snooze: Date.now() + 5 * 60000 }); save(st);
+                    this.quiet(); this.cur = null;
+                },
+            };
         }
 
         function voiceInput() {

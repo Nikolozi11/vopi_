@@ -6,6 +6,7 @@ use App\Models\StudentProfile;
 use App\Models\Task;
 use App\Services\AiPlanner;
 use App\Services\ScheduleService;
+use App\Support\Usage;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -204,6 +205,7 @@ class StudentDashboard extends Component
             Task::where('user_id', Auth::id())->findOrFail($this->editingId)->update($data);
         } else {
             Task::create($data + ['user_id' => Auth::id(), 'is_completed' => false]);
+            Usage::log('task_manual');
         }
 
         $this->resetForm();
@@ -213,6 +215,20 @@ class StudentDashboard extends Component
     {
         $this->ignoreConflicts = true;
         $this->saveTask($schedule);
+    }
+
+    /** მაღვიძარას პასუხი: შევასრულე / ვერ შევასრულე */
+    public function resolveAlarm(int $taskId, bool $done): void
+    {
+        $task = Task::where('id', $taskId)->where('user_id', Auth::id())->first();
+        if (! $task) {
+            return;
+        }
+        $task->forceFill(['is_completed' => $done, 'notify_count' => 99])->save();
+        Usage::log($done ? 'alarm_done' : 'alarm_notdone');
+        if ($done) {
+            Usage::log('task_done');
+        }
     }
 
     public function deleteTask(int $taskId): void
@@ -225,6 +241,9 @@ class StudentDashboard extends Component
     {
         $task = Task::where('user_id', Auth::id())->findOrFail($taskId);
         $task->update(['is_completed' => ! $task->is_completed]);
+        if ($task->is_completed) {
+            Usage::log('task_done');
+        }
         $this->resetForm();
     }
 
@@ -257,6 +276,7 @@ class StudentDashboard extends Component
             ]
         );
         $this->pushEnabled = true;
+        Usage::log('push_on');
     }
 
     /** დიაგნოსტიკა: მაშინვე აგზავნის სატესტო შეტყობინებას და აბრუნებს შედეგს */
@@ -268,6 +288,10 @@ class StudentDashboard extends Component
 
         if ($subs->isEmpty()) {
             $msg = 'ამ ანგარიშზე გამოწერა შენახული არ არის. ჯერ ჩართე შეხსენებების გადამრთველი.';
+        } elseif (! preg_match('/^[A-Za-z0-9_-]{86,88}$/', $public)) {
+            $msg = 'სერვერზე VAPID_PUBLIC_KEY არასწორია (უნდა იყოს ~87 ლათინური სიმბოლო, ბრჭყალების და ჰარების გარეშე). ახლა სიგრძეა: ' . strlen($public);
+        } elseif (! preg_match('/^[A-Za-z0-9_-]{42,44}$/', $private)) {
+            $msg = 'სერვერზე VAPID_PRIVATE_KEY არასწორია (უნდა იყოს ~43 ლათინური სიმბოლო, მხოლოდ გასაღები, "VAPID_PRIVATE_KEY=" წინსართის, ბრჭყალების და ჰარების გარეშე). ახლა სიგრძეა: ' . strlen($private);
         } elseif (! $public || ! $private) {
             $msg = 'სერვერზე VAPID გასაღებები არ არის კონფიგურირებული (public/private).';
         } else {
@@ -380,6 +404,8 @@ class StudentDashboard extends Component
                 ? $text
                 : 'ამოიკითხე ამ ფოტოზე დაწერილი დავალებები და ჩამიწერე განრიგში.';
         }
+
+        Usage::log('ai_message', null, ['photo' => $hasPhoto]);
 
         try {
             $reply = $planner->chat(Auth::user(), $history, $imageUri);
@@ -613,7 +639,24 @@ class StudentDashboard extends Component
         $nh = now()->hour + 1;
         $defaultTime = $nh >= 6 && $nh <= 21 ? sprintf('%02d:00', $nh) : '16:00';
 
+        $alarms = Task::where('user_id', Auth::id())
+            ->where('is_completed', false)
+            ->where('notify_count', '<', 99)
+            ->where('end_time', '>=', now()->subHours(6))
+            ->where('end_time', '<=', now()->addDay()->endOfDay())
+            ->orderBy('end_time')
+            ->limit(40)
+            ->get()
+            ->map(fn ($t) => [
+                'id' => $t->id,
+                'title' => $t->title,
+                'description' => $t->description,
+                'start' => $t->start_time->toIso8601String(),
+                'end' => $t->end_time->toIso8601String(),
+            ])->values();
+
         return view('livewire.dashboard.student-dashboard', [
+            'alarms' => $alarms,
             'cur' => $cur,
             'from' => $from,
             'to' => $to,

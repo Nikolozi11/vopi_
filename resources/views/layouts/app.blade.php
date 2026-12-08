@@ -40,7 +40,7 @@
     <meta name="twitter:url" content="{{ url()->current() }}">
     <meta name="twitter:title" content="{{ $title ?? 'Vopi Platform - სტუდენტური პლატფორმა' }}">
     <meta name="twitter:description" content="{{ $description ?? 'შექმენით ანგარიში და მართეთ სასწავლო პროცესი AI-სთან ერთად Vopi Platform-ზე.' }}">
-    <meta name="twitter:image" content="{{ asset('images/logo.png') }}}">
+    <meta name="twitter:image" content="{{ asset('images/logo.png') }}">
 
     <script>
         if ('serviceWorker' in navigator) {
@@ -59,60 +59,73 @@
         {{-- ზედა ჰედერი --}}
         <header class="backdrop-blur-xl border-b px-4 sm:px-6 py-4 sticky top-0 z-40 transition-colors"
                 :class="darkMode ? 'bg-slate-900/80 border-slate-800 text-white' : 'bg-white/80 border-slate-200 text-slate-900'">
-            <div class="max-w-7xl mx-auto flex justify-between items-center">
+            <div class="max-w-7xl mx-auto flex justify-between items-center gap-2">
                 
-                <div class="flex items-center space-x-3">
-                    <a href="{{ route('dashboard') }}" class="flex items-center space-x-3">
-                        <img src="/images/logo.png" alt="Vopi Logo" class="h-10 w-10">
-                            <div>
-                            <h1 class="text-base sm:text-lg font-extrabold transition-colors" :class="darkMode ? 'text-white' : 'text-slate-900'">Vopi Platform</h1>
-                            <p class="text-xs transition-colors" :class="darkMode ? 'text-slate-400' : 'text-slate-500'">
+                <div class="flex items-center space-x-3 min-w-0">
+                    <a href="{{ route('dashboard') }}" class="flex items-center space-x-3 min-w-0">
+                        <img src="/images/logo.png" alt="Vopi Logo" class="h-10 w-10 shrink-0">
+                        <div class="min-w-0">
+                            <h1 class="text-base sm:text-lg font-extrabold truncate transition-colors" :class="darkMode ? 'text-white' : 'text-slate-900'">Vopi Platform</h1>
+                            <p class="text-xs truncate transition-colors" :class="darkMode ? 'text-slate-400' : 'text-slate-500'">
                                 @auth მოგესალმები, {{ auth()->user()->name }} @else სტუდენტური პლატფორმა @endauth
                             </p>
                         </div>
                     </a>
                 </div>
 
-                <div class="flex items-center space-x-3">
+                <div class="flex items-center space-x-2 sm:space-x-3 shrink-0">
+                    @auth
+                        @if(auth()->user()->role === 'admin')
+                            <a href="/admin"
+                               title="ადმინ პანელი"
+                               class="p-2.5 sm:px-3.5 sm:py-2 rounded-xl border text-xs font-bold transition-all flex items-center gap-2 shadow-sm {{ request()->is('admin*') ? 'ring-2 ring-indigo-500/50' : '' }}"
+                               :class="darkMode ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25' : 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'">
+                                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
+                                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                                </svg>
+                            </a>
+                        @endif
+                    @endauth
+
                     {{-- თემის გადამრთველი ღილაკი --}}
                     <button @click="toggle()" 
                         class="p-2.5 rounded-xl border transition-all flex items-center justify-center shadow-sm cursor-pointer"
                         :class="darkMode ? 'border-slate-800 bg-slate-950 text-slate-300 hover:border-indigo-500' : 'border-slate-200 bg-slate-100 text-slate-600 hover:border-indigo-500'"
                         title="თემის შეცვლა">
                         <!-- მთვარის აიქონი (ჩანს, როცა darkMode არ არის აქტიური) -->
-<span x-show="!darkMode" class="inline-flex items-center justify-center">
-    <svg class="w-5 h-5 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
-        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
-    </svg>
-</span>
+                        <span x-show="!darkMode" class="inline-flex items-center justify-center">
+                            <svg class="w-5 h-5 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
+                                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+                            </svg>
+                        </span>
 
-<!-- მზის აიქონი (ჩანს, როცა darkMode აქტიურია) -->
-<span x-show="darkMode" class="inline-flex items-center justify-center" style="display: none;">
-    <svg class="w-5 h-5 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="12" cy="12" r="4"/>
-        <path d="M12 2v2"/>
-        <path d="M12 20v2"/>
-        <path d="m4.93 4.93 1.41 1.41"/>
-        <path d="m17.66 17.66 1.41 1.41"/>
-        <path d="M2 12h2"/>
-        <path d="M20 12h2"/>
-        <path d="m6.34 17.66-1.41 1.41"/>
-        <path d="m19.07 4.93-1.41 1.41"/>
-    </svg>
-</span>
+                        <!-- მზის აიქონი (ჩანს, როცა darkMode აქტიურია) -->
+                        <span x-show="darkMode" class="inline-flex items-center justify-center" style="display: none;">
+                            <svg class="w-5 h-5 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
+                                <circle cx="12" cy="12" r="4"/>
+                                <path d="M12 2v2"/>
+                                <path d="M12 20v2"/>
+                                <path d="m4.93 4.93 1.41 1.41"/>
+                                <path d="m17.66 17.66 1.41 1.41"/>
+                                <path d="M2 12h2"/>
+                                <path d="M20 12h2"/>
+                                <path d="m6.34 17.66-1.41 1.41"/>
+                                <path d="m19.07 4.93-1.41 1.41"/>
+                            </svg>
+                        </span>
                     </button>
 
                     @auth
                         <form method="POST" action="{{ route('logout') }}">
                             @csrf
                             <button type="submit" title="გამოსვლა" class="p-2.5 rounded-xl border transition flex items-center justify-center"
-    :class="darkMode ? 'bg-rose-500/10 text-rose-400 border-rose-500/20 hover:bg-rose-500/25' : 'bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100'">
-    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
-        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-        <polyline points="16 17 21 12 16 7"/>
-        <line x1="21" x2="9" y1="12" y2="12"/>
-    </svg>
-</button>
+                                :class="darkMode ? 'bg-rose-500/10 text-rose-400 border-rose-500/20 hover:bg-rose-500/25' : 'bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100'">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
+                                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                                    <polyline points="16 17 21 12 16 7"/>
+                                    <line x1="21" x2="9" y1="12" y2="12"/>
+                                </svg>
+                            </button>
                         </form>
                     @endauth
                 </div>
@@ -151,13 +164,13 @@
         }
     }" x-show="isInstallable" class="fixed bottom-6 left-6 z-50" style="display: none;">
         <button @click="installApp()" class="px-4 py-3 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white rounded-2xl shadow-2xl shadow-indigo-600/50 font-semibold text-xs flex items-center gap-2 transition cursor-pointer">
-    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-        <polyline points="7 10 12 15 17 10"/>
-        <line x1="12" x2="12" y1="3" y2="15"/>
-    </svg>
-    Vopi-ს აპლიკაციის გადმოწერა
-</button>
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" x2="12" y1="3" y2="15"/>
+            </svg>
+            Vopi-ს აპლიკაციის გადმოწერა
+        </button>
     </div>
 
     @livewireScripts
