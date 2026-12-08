@@ -17,6 +17,12 @@ class Analytics extends Component
     public string $filter = 'all'; // all | real_need | tried_once | inactive
     public ?int $selectedUserId = null;
 
+    public array $roleLabels = [
+        'student' => 'მოსწავლე',
+        'teacher' => 'მასწავლებელი',
+        'admin' => 'ადმინი',
+    ];
+
     public function setRange(int $days): void
     {
         $this->range = in_array($days, [7, 14, 30], true) ? $days : 14;
@@ -37,6 +43,27 @@ class Analytics extends Component
         $this->selectedUserId = $userId;
     }
 
+    public function updateRole(int $userId, string $role): void
+    {
+        if (! array_key_exists($role, $this->roleLabels)) {
+            return;
+        }
+
+        if (auth()->check() && auth()->id() === $userId && $role !== 'admin') {
+            session()->flash('role_status', 'საკუთარ თავს ადმინის როლს ვერ მოუხსნი.');
+            return;
+        }
+
+        $user = User::find($userId);
+        if (! $user) {
+            return;
+        }
+
+        $user->forceFill(['role' => $role])->save();
+
+        session()->flash('role_status', "{$user->name} — როლი შეიცვალა: {$this->roleLabels[$role]}.");
+    }
+
     private function pct(float|int $part, float|int $whole): int
     {
         return $whole > 0 ? (int) round(($part / $whole) * 100) : 0;
@@ -50,7 +77,7 @@ class Analytics extends Component
         $since7 = $today->copy()->subDays(6);
         $since30 = $today->copy()->subDays(29);
 
-        $users = User::orderByDesc('created_at')->get(['id', 'name', 'email', 'created_at']);
+        $users = User::orderByDesc('created_at')->get(['id', 'name', 'email', 'role', 'created_at']);
         $tasks = Task::get(['id', 'user_id', 'title', 'type', 'is_completed', 'start_time', 'end_time', 'created_at']);
 
         $hasEvents = Schema::hasTable('usage_events');
@@ -226,10 +253,14 @@ class Analytics extends Component
                 $statusType = 'inactive';
             }
 
+            $role = $u->role ?: 'student';
+
             return [
                 'id' => $u->id,
                 'name' => $u->name,
                 'email' => $u->email,
+                'role' => $role,
+                'role_label' => $this->roleLabels[$role] ?? $role,
                 'joined' => $u->created_at,
                 'has_push' => $hasPush,
                 'has_profile' => $hasProfile,
