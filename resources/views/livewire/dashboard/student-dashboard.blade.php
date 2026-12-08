@@ -587,8 +587,8 @@
     <div class="pd-fabs" style="{{ $isChatOpen ? 'display:none' : '' }}">
         <button type="button" x-data @click="(() => { const n = new Date(), p = v => String(v).padStart(2, '0'); const today = n.getFullYear() + '-' + p(n.getMonth() + 1) + '-' + p(n.getDate());
                 const t = Math.min(Math.ceil((n.getHours() * 60 + n.getMinutes()) / 5) * 5, 1380);
-                const d = '{{ $addDate }}'; $wire.openNew(d === today ? d : d, d === today ? p(Math.floor(t / 60)) + ':' + p(t % 60) : '{{ $defaultTime }}'); })()" class="pd-fab add" aria-label="ახალი დავალება">{!! $ic($I['plus'], 'pd-ic') !!}<span>დავალება</span></button>
-        <button type="button" wire:click="toggleChat" class="pd-fab chat" aria-label="ასისტენტის გახსნა">{!! $ic($I['chat'], 'pd-ic') !!}<span>ასისტენტი</span></button>
+                const d = '{{ $addDate }}'; $wire.openNew(d === today ? d : d, d === today ? p(Math.floor(t / 60)) + ':' + p(t % 60) : '{{ $defaultTime }}'); })()" class="pd-fab add" aria-label="ახალი დავალება">{!! $ic($I['plus'], 'pd-ic') !!}</button>
+        <button type="button" wire:click="toggleChat" class="pd-fab chat" aria-label="ასისტენტის გახსნა">{!! $ic($I['chat'], 'pd-ic') !!}</button>
     </div>
 
     {{-- ჩატი --}}
