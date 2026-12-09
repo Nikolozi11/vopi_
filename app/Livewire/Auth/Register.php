@@ -109,7 +109,7 @@ class Register extends Component
             return $user;
         });
 
-        Auth::login($user);
+        Auth::login($user, true);
 
         return redirect()->to('/dashboard');
     }
