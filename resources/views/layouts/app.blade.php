@@ -1,27 +1,26 @@
 <!DOCTYPE html>
-<html lang="ka" class="h-full" 
-      x-data="{ 
+<html lang="ka" class="h-full"
+      x-data="{
           darkMode: localStorage.getItem('darkMode') === 'true',
           toggle() {
               this.darkMode = !this.darkMode;
               localStorage.setItem('darkMode', this.darkMode);
               window.dispatchEvent(new CustomEvent('storage'));
           }
-      }" 
+      }"
       :class="{ 'dark': darkMode }">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
     {{-- PWA პარამეტრები და მანიფესტი --}}
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#030712">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <link rel="apple-touch-icon" href="/images/icon-192.png">
+    <link rel="apple-touch-icon" href="/images/logo.png">
 
     <!-- ძირითადი SEO მეტა ტეგები -->
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $title ?? 'Vopi Platform - სტუდენტური პლატფორმა' }}</title>
     <meta name="description" content="{{ $description ?? 'შექმენით ანგარიში და მართეთ სასწავლო პროცესი AI-სთან ერთად Vopi Platform-ზე.' }}">
 
@@ -55,12 +54,12 @@
       :class="darkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'">
 
     <div class="min-h-screen flex flex-col relative pb-20">
-        
+
         {{-- ზედა ჰედერი --}}
         <header class="backdrop-blur-xl border-b px-4 sm:px-6 py-4 sticky top-0 z-40 transition-colors"
                 :class="darkMode ? 'bg-slate-900/80 border-slate-800 text-white' : 'bg-white/80 border-slate-200 text-slate-900'">
             <div class="max-w-7xl mx-auto flex justify-between items-center gap-2">
-                
+
                 <div class="flex items-center space-x-3 min-w-0">
                     <a href="{{ route('dashboard') }}" class="flex items-center space-x-3 min-w-0">
                         <img src="/images/logo.png" alt="Vopi Logo" class="h-10 w-10 shrink-0">
@@ -88,7 +87,7 @@
                     @endauth
 
                     {{-- თემის გადამრთველი ღილაკი --}}
-                    <button @click="toggle()" 
+                    <button @click="toggle()"
                         class="p-2.5 rounded-xl border transition-all flex items-center justify-center shadow-sm cursor-pointer"
                         :class="darkMode ? 'border-slate-800 bg-slate-950 text-slate-300 hover:border-indigo-500' : 'border-slate-200 bg-slate-100 text-slate-600 hover:border-indigo-500'"
                         title="თემის შეცვლა">
@@ -140,30 +139,73 @@
 
     </div>
 
-    {{-- PWA ინსტალაციის მცურავი ღილაკი (გამოჩნდება ყველა გვერდზე) --}}
-    <div x-data="{ 
-        installPrompt: null, 
-        isInstallable: false,
-        init() {
-            window.addEventListener('beforeinstallprompt', (e) => {
-                e.preventDefault();
-                this.installPrompt = e;
-                this.isInstallable = true;
-            });
-        },
-        installApp() {
-            if (this.installPrompt) {
-                this.installPrompt.prompt();
-                this.installPrompt.userChoice.then((choiceResult) => {
-                    if (choiceResult.outcome === 'accepted') {
-                        this.isInstallable = false;
-                    }
+    {{-- PWA ინსტალაციის მცურავი ღილაკი --}}
+    <div x-data="{
+            installPrompt: null,
+            isInstallable: false,
+            isIos: false,
+            showIosGuide: false,
+            init() {
+                const isStandalone =
+                    window.matchMedia('(display-mode: standalone)').matches ||
+                    window.navigator.standalone === true;
+
+                if (isStandalone) {
+                    this.isInstallable = false;
+                    return;
+                }
+
+                const ua = window.navigator.userAgent || '';
+                this.isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+
+                if (this.isIos) {
+                    this.isInstallable = true;
+                }
+
+                window.addEventListener('beforeinstallprompt', (e) => {
+                    e.preventDefault();
+                    this.installPrompt = e;
+                    this.isInstallable = true;
+                });
+
+                window.addEventListener('appinstalled', () => {
+                    this.isInstallable = false;
+                    this.showIosGuide = false;
                     this.installPrompt = null;
                 });
+            },
+            installApp() {
+                if (this.installPrompt) {
+                    this.installPrompt.prompt();
+                    this.installPrompt.userChoice.then((choiceResult) => {
+                        if (choiceResult.outcome === 'accepted') {
+                            this.isInstallable = false;
+                        }
+                        this.installPrompt = null;
+                    });
+                    return;
+                }
+
+                if (this.isIos) {
+                    this.showIosGuide = !this.showIosGuide;
+                }
             }
-        }
-    }" x-show="isInstallable" class="fixed bottom-6 left-6 z-50" style="display: none;">
-        <button @click="installApp()" class="px-4 py-3 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white rounded-2xl shadow-2xl shadow-indigo-600/50 font-semibold text-xs flex items-center gap-2 transition cursor-pointer">
+        }"
+        x-show="isInstallable"
+        class="fixed bottom-6 left-6 z-50 max-w-xs"
+        style="display: none;">
+
+        <div x-show="showIosGuide"
+             x-transition
+             style="display: none;"
+             class="mb-2.5 p-3.5 rounded-2xl border shadow-xl text-xs leading-relaxed"
+             :class="darkMode ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-200 text-slate-700'">
+            <div class="font-bold mb-1">iPhone-ზე დაყენება:</div>
+            <div>დააჭირე Safari-ში <strong>Share</strong> ღილაკს და აირჩიე <strong>Add to Home Screen</strong>.</div>
+        </div>
+
+        <button @click="installApp()"
+                class="px-4 py-3 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white rounded-2xl shadow-2xl shadow-indigo-600/50 font-semibold text-xs flex items-center gap-2 transition cursor-pointer">
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                 <polyline points="7 10 12 15 17 10"/>
