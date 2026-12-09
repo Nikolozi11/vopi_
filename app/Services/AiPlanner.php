@@ -63,6 +63,18 @@ class AiPlanner
             }
         }
 
+        // ქართულად ნათქვამ საათებს („თორმეტს ათი აკლია“, „ხუთის ნახევარი“, „თორმეტზე“) კოდი თვითონ ითვლის
+        $times = $this->resolveSpokenTimes($lastText);
+        if ($times) {
+            $lines = array_map(fn ($t) => "„{$t['phrase']}“ → {$t['at']->format('Y-m-d H:i')} (" . ScheduleService::DAYS[$t['at']->dayOfWeekIso] . ')', $times);
+            $hint = "სისტემამ ზუსტად გამოთვალა მოსწავლის ბოლო შეტყობინებაში ნახსენები დროები (უახლოესი მომავალი, ახლანდელი დროის მიხედვით). გამოიყენე ზუსტად ეს და თავიდან ნუ გამოთვლი:\n"
+                . implode("\n", $lines);
+            if (count($times) >= 2) {
+                $hint .= "\nთუ ეს დაწყება და დასრულებაა, ხანგრძლივობა = მათ შორის სხვაობა (ნაგულისხმევი ხანგრძლივობა არ გამოიყენო).";
+            }
+            $messages[] = ['role' => 'system', 'content' => $hint];
+        }
+
         for ($round = 0; $round < self::MAX_ROUNDS; $round++) {
             $msg = $this->request($messages);
             $calls = $msg['tool_calls'] ?? [];
@@ -756,6 +768,96 @@ PROMPT;
         Usage::log('task_ai', $user->id);
 
         return ['id' => $task->id, 'title' => $title, 'start' => $start->format('Y-m-d H:i'), 'end' => $end->format('H:i')];
+    }
+
+    /**
+     * ქართული სასაუბრო დროის ამოცნობა. თითოეული გამოთქმა იქცევა უახლოეს მომავალ დროდ;
+     * მეორე გამოთქმა ითვლება პირველის შემდეგ (ასე „თორმეტზე“ 23:50-ის შემდეგ = 00:00 შემდეგი დღის).
+     *
+     * @return array<int, array{phrase:string, at:Carbon}>
+     */
+    private function resolveSpokenTimes(string $text): array
+    {
+        $text = mb_strtolower($text);
+        $hours = ['თერთმეტ' => 11, 'თორმეტ' => 12, 'ერთ' => 1, 'ორ' => 2, 'სამ' => 3, 'ოთხ' => 4, 'ხუთ' => 5,
+            'ექვს' => 6, 'შვიდ' => 7, 'რვ' => 8, 'ცხრ' => 9, 'ათ' => 10];
+        $mins = ['ოცდაათ' => 30, 'ოცდახუთ' => 25, 'თხუთმეტ' => 15, 'ნახევარ' => 30, 'ოც' => 20, 'ათ' => 10, 'ხუთ' => 5];
+
+        $H = '(თერთმეტ|თორმეტ|ერთ|ორ|სამ|ოთხ|ხუთ|ექვს|შვიდ|რვ|ცხრ|ათ|\d{1,2})(?:ა|ი)?';
+        $M = '(\d{1,2}|ოცდაათ|ოცდახუთ|თხუთმეტ|ნახევარ|ოც|ათ|ხუთ)(?:ი)?';
+        $B = '(?<!\p{L})';
+
+        $toH = fn ($v) => ctype_digit($v) ? (int) $v : ($hours[$v] ?? null);
+        $toM = fn ($v) => ctype_digit($v) ? (int) $v : ($mins[$v] ?? null);
+
+        $patterns = [
+            // „თორმეტს (რომ) ათი (წუთი) (რომ) (და)აკლდება/აკლია“ → 11:50
+            ['re' => "/{$B}{$H}(?:-?ს)\s+(?:რომ\s+)?{$M}\s*(?:წუთ\S*\s*)?(?:რომ\s+)?(?:და)?აკლ\S*/u",
+                'fn' => fn ($m) => [$toH($m[1]), -$toM($m[2])]],
+            // „ხუთის ნახევარი“ → 4:30
+            ['re' => "/{$B}{$H}(?:-?ის)\s+ნახევ\S*/u",
+                'fn' => fn ($m) => [$toH($m[1]) - 1, 30]],
+            // „სამის თხუთმეტი წუთი“ → 2:15
+            ['re' => "/{$B}{$H}(?:-?ის)\s+{$M}\s*წუთ\S*/u",
+                'fn' => fn ($m) => [$toH($m[1]) - 1, $toM($m[2])]],
+            // „თორმეტზე“, „12-ზე“, „რვა საათზე“
+            ['re' => "/{$B}{$H}\s*(?:-?ზე|\s*საათზე)(?!\p{L})/u",
+                'fn' => fn ($m) => [$toH($m[1]), 0]],
+        ];
+
+        $found = [];
+        $taken = [];
+        foreach ($patterns as $p) {
+            if (! preg_match_all($p['re'], $text, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+                continue;
+            }
+            foreach ($all as $m) {
+                $pos = $m[0][1];
+                $len = strlen($m[0][0]);
+                foreach ($taken as [$a, $b]) {
+                    if ($pos < $b && $pos + $len > $a) {
+                        continue 2; // უკვე ამოცნობილი ფრაგმენტის ნაწილია
+                    }
+                }
+                [$h, $mm] = ($p['fn'])(array_map(fn ($x) => $x[0], $m));
+                if ($h === null || $mm === null || $h < 0 || $h > 24) {
+                    continue;
+                }
+                $taken[] = [$pos, $pos + $len];
+                $found[] = ['pos' => $pos, 'phrase' => trim($m[0][0]), 'h' => $h, 'm' => $mm];
+            }
+        }
+
+        usort($found, fn ($a, $b) => $a['pos'] <=> $b['pos']);
+
+        $base = now()->subMinutes(5);
+        $out = [];
+        foreach ($found as $f) {
+            $at = $this->nearestFuture($f['h'], $f['m'], $base);
+            $out[] = ['phrase' => $f['phrase'], 'at' => $at];
+            $base = $at->copy()->addMinute();
+        }
+
+        return $out;
+    }
+
+    /** საათი 12-საათიანი ფორმით (ან 13–24) → უახლოესი მომავალი მომენტი $after-ის შემდეგ */
+    private function nearestFuture(int $h, int $m, CarbonInterface $after): Carbon
+    {
+        $total = $h * 60 + $m; // $m შეიძლება უარყოფითი იყოს („აკლია“)
+        $offsets = $h > 12 ? [$total] : [$total, $total + 720];
+
+        $best = null;
+        for ($day = 0; $day <= 2; $day++) {
+            foreach ($offsets as $o) {
+                $c = Carbon::parse($after->format('Y-m-d'))->addDays($day)->addMinutes($o);
+                if ($c->gte($after) && (! $best || $c->lt($best))) {
+                    $best = $c;
+                }
+            }
+        }
+
+        return $best ?? Carbon::parse($after)->addMinutes(1);
     }
 
     /**
