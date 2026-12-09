@@ -38,6 +38,14 @@ class AiPlanner
      */
     public function chat(User $user, array $history, ?string $imageDataUri = null): string
     {
+        // 1) თუ ჩატი დაბლოკილია — AI-ს საერთოდ არ ვეძახით
+        if ($until = $this->lockedUntil($user)) {
+            return '🔒 ჩატი დროებით დაბლოკილია უხეში სიტყვების გამო. ხელახლა შეძლებ '
+                . $until->format('H:i') . '-დან (' . $this->humanLeft($until) . ').';
+        }
+
+        $lastText = (string) (end($history)['text'] ?? '');
+
         $messages = [['role' => 'system', 'content' => $this->systemPrompt($user)]];
 
         $last = array_key_last($history);
@@ -63,12 +71,26 @@ class AiPlanner
                 return $this->finalText($msg);
             }
 
+            // 2) AI-მ უხეშობა შეამჩნია → ცალკე, მკაცრი „მოსამართლე“ ამოწმებს. სასჯელი მხოლოდ დადასტურების შემდეგ.
+            foreach ($calls as $call) {
+                if (($call['function']['name'] ?? '') === 'report_rudeness') {
+                    $args = json_decode($call['function']['arguments'] ?? '{}', true) ?: [];
+                    $verdict = $this->judgeRudeness($lastText, (string) ($args['quote'] ?? ''));
+
+                    if ($verdict) {
+                        return $this->punish($user, $verdict);
+                    }
+                }
+            }
+
             $messages[] = ['role' => 'assistant', 'content' => $msg['content'] ?? null, 'tool_calls' => $calls];
 
             foreach ($calls as $call) {
                 $args = json_decode($call['function']['arguments'] ?? '{}', true) ?: [];
                 try {
-                    $result = $this->runTool($user, $call['function']['name'], $args);
+                    $result = $call['function']['name'] === 'report_rudeness'
+                        ? ['status' => 'not_confirmed', 'note' => 'შემოწმებამ უხეშობა არ დაადასტურა. ეს ჩვეულებრივი შეტყობინებაა — უხეშობა არ ახსენო და მოთხოვნა ნორმალურად შეასრულე.']
+                        : $this->runTool($user, $call['function']['name'], $args);
                 } catch (\Throwable $e) {
                     logger()->error('AI tool error: ' . $e->getMessage());
                     $result = ['error' => 'ოპერაცია ვერ შესრულდა: ' . $e->getMessage()];
@@ -135,6 +157,163 @@ class AiPlanner
         $cleaned = preg_replace('/\n{3,}/', "\n\n", (string) $cleaned);
 
         return trim((string) $cleaned);
+    }
+
+    // ------------------------------------------------------------------ moderation
+
+    /**
+     * სასჯელის კიბე (24 საათის ფარგლებში დაგროვილი ქულებით):
+     *  1 ქულა  → გაფრთხილება
+     *  2 ქულა  → ბოლო გაფრთხილება
+     *  3+ ქულა → ჩატის ბლოკი: 15 წთ, შემდეგ 1 სთ, 3 სთ, 24 სთ (ყოველი ახალი ბლოკი უფრო გრძელია)
+     * mild = 1 ქულა, severe = 2 ქულა. ქულები 24 საათში იშლება.
+     */
+    public function punish(User $user, string $severity): string
+    {
+        $key = "ai_mod_strikes:{$user->id}";
+        $strikes = array_values(array_filter(
+            Cache::get($key, []),
+            fn ($ts) => $ts > now()->subDay()->timestamp
+        ));
+
+        $add = $severity === 'severe' ? 2 : 1;
+        for ($i = 0; $i < $add; $i++) {
+            $strikes[] = now()->timestamp;
+        }
+        Cache::put($key, $strikes, now()->addDay());
+
+        $total = count($strikes);
+        logger()->info('AI moderation strike', ['user' => $user->id, 'severity' => $severity, 'strikes' => $total]);
+        Usage::log('ai_rude_' . $severity, $user->id);
+
+        if ($total === 1) {
+            return '🙅 ეი, ასე არ ვლაპარაკობთ. მე აქ შენ დასახმარებლად ვარ — მოდი, ზრდილობიანად გავაგრძელოთ. ეს პირველი გაფრთხილებაა.';
+        }
+
+        if ($total === 2) {
+            return '⚠️ ეს უკვე მეორე გაფრთხილებაა. კიდევ ერთხელ და ჩატი დროებით დაიბლოკება. შენი დავალება სიამოვნებით ჩავწერო — უბრალოდ ნორმალურად მომწერე.';
+        }
+
+        // ბლოკი — ყოველი შემდეგი უფრო გრძელია
+        $locksKey = "ai_mod_locks:{$user->id}";
+        $locks = (int) Cache::get($locksKey, 0);
+        $minutes = [15, 60, 180, 1440][min($locks, 3)];
+        Cache::put($locksKey, $locks + 1, now()->addDays(7));
+
+        $until = now()->addMinutes($minutes);
+        Cache::put("ai_mod_lock:{$user->id}", $until->timestamp, $until);
+        Cache::forget($key); // ბლოკის შემდეგ ქულები თავიდან
+
+        return '🔒 სამწუხაროდ, უხეში სიტყვების გამო ჩატი დაიბლოკა ' . $this->humanMinutes($minutes)
+            . '-ით (' . $until->format('H:i') . '-მდე). დაისვენე და მერე ერთად გავაგრძელოთ 🙂';
+    }
+
+    /** კონტროლერსაც შეუძლია გამოიყენოს, რომ ჩატის ველი გათიშოს */
+    public function lockedUntil(User $user): ?Carbon
+    {
+        $ts = Cache::get("ai_mod_lock:{$user->id}");
+
+        return $ts && $ts > now()->timestamp ? Carbon::createFromTimestamp($ts, config('app.timezone')) : null;
+    }
+
+    /**
+     * მეორე, დამოუკიდებელი შემოწმება: მხოლოდ ბოლო შეტყობინებას ხედავს, temperature 0,
+     * ეჭვის შემთხვევაში — „არა“. გარდა ამისა, ციტირებული სიტყვა რეალურად უნდა იყოს ტექსტში.
+     *
+     * @return 'mild'|'severe'|null  null = არ დადასტურდა, სასჯელი არ არის
+     */
+    private function judgeRudeness(string $text, string $quote): ?string
+    {
+        $text = trim($text);
+        if ($text === '') {
+            return null;
+        }
+
+        $prompt = <<<'P'
+შენ ხარ მკაცრი, მაგრამ სამართლიანი მოდერატორი სასკოლო აპლიკაციაში. მოსწავლე წერს ასისტენტს, რომელიც მის განრიგს გეგმავს.
+შენი ამოცანა: დაადგინო, შეიცავს თუ არა ეს ერთი შეტყობინება რეალურ უწმაწურ სიტყვას, გინებას ან შეურაცხყოფას.
+ამოიცანი ნებისმიერ ენაზე (ქართული, ინგლისური, რუსული), ლათინური ასოებით დაწერილი ქართული, დამახინჯებული ან სიმბოლოებით/ციფრებით შენიღბული ფორმებიც.
+
+rude = true მხოლოდ თუ 100%-ით დარწმუნებული ხარ, რომ ტექსტში არის:
+- გინება/უწმაწური სიტყვა (severity "severe")
+- სექსუალური შეურაცხყოფა ან მუქარა (severity "severe")
+- პირდაპირი დამამცირებელი მიმართვა ასისტენტისადმი ან სხვისადმი, მაგ. „სულელო“, „დებილო“, „ჩაეტიე“ (severity "mild")
+
+rude = false, თუ:
+- გაბრაზება, დაღლა ან წუწუნია შეურაცხყოფის გარეშე („მომბეზრდა“, „ვაიმე რა რთულია“, „რატომ ვერ ჩაწერე?!“, „ძალიან ცუდად მუშაობ“)
+- სიტყვა ჩვეულებრივი მნიშვნელობით არის ნახმარი, საგნის/წიგნის/ისტორიული ფაქტის სახელია ან სხვა სიტყვის ნაწილია
+- ბეჭდვის შეცდომაა, რომელიც შემთხვევით ჰგავს უხეშ სიტყვას
+- ხუმრობაა, რომელიც არავის აყენებს შეურაცხყოფას
+- ოდნავ მაინც გეპარება ეჭვი
+
+quote-ში ჩაწერე ზუსტად ის ფრაგმენტი ტექსტიდან (ასო-ასო კოპირებით), რომელიც უხეშია. თუ rude = false, quote ცარიელი იყოს.
+უპასუხე მხოლოდ JSON-ით: {"rude": true|false, "severity": "mild"|"severe"|null, "quote": "...", "reason": "მოკლედ"}
+P;
+
+        try {
+            $response = Http::withToken(config('services.openrouter.key'))
+                ->withHeaders(['HTTP-Referer' => config('app.url'), 'X-Title' => config('app.name')])
+                ->timeout(40)
+                ->retry(1, 500, throw: false)
+                ->post('https://openrouter.ai/api/v1/chat/completions', [
+                    'model' => config('services.openrouter.moderation_model', config('services.openrouter.model', 'openai/gpt-4o-mini')),
+                    'temperature' => 0,
+                    'response_format' => ['type' => 'json_object'],
+                    'messages' => [
+                        ['role' => 'system', 'content' => $prompt],
+                        ['role' => 'user', 'content' => "შეტყობინება:\n<<<\n{$text}\n>>>"],
+                    ],
+                ]);
+
+            $raw = (string) $response->json('choices.0.message.content', '');
+        } catch (\Throwable $e) {
+            logger()->warning('Moderation judge failed: ' . $e->getMessage());
+
+            return null; // შემოწმება ვერ მოხერხდა → არ ვსჯით
+        }
+
+        if (preg_match('/\{.*\}/su', $raw, $m)) {
+            $raw = $m[0];
+        }
+        $v = json_decode($raw, true);
+
+        if (! is_array($v) || ($v['rude'] ?? false) !== true) {
+            logger()->info('Moderation: not confirmed', ['text' => $text, 'first_quote' => $quote, 'judge' => $v]);
+
+            return null;
+        }
+
+        // დამცავი შემოწმება: მოსამართლის ციტატა ნამდვილად უნდა იყოს მოსწავლის ტექსტში
+        $judgeQuote = trim((string) ($v['quote'] ?? ''));
+        if ($judgeQuote === '' || ! $this->textContains($text, $judgeQuote)) {
+            logger()->info('Moderation: quote not found in text', ['text' => $text, 'quote' => $judgeQuote]);
+
+            return null;
+        }
+
+        logger()->info('Moderation: confirmed', ['text' => $text, 'verdict' => $v]);
+
+        return ($v['severity'] ?? '') === 'severe' ? 'severe' : 'mild';
+    }
+
+    private function textContains(string $text, string $quote): bool
+    {
+        $norm = fn ($s) => (string) preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower($s));
+        $q = $norm($quote);
+
+        return $q !== '' && str_contains($norm($text), $q);
+    }
+
+    private function humanMinutes(int $m): string
+    {
+        return $m < 60 ? "{$m} წუთ" : (intdiv($m, 60) . ' საათ');
+    }
+
+    private function humanLeft(CarbonInterface $until): string
+    {
+        $m = max(1, (int) ceil(now()->diffInMinutes($until, true)));
+
+        return $m < 60 ? "დარჩა {$m} წთ" : 'დარჩა ' . intdiv($m, 60) . ' სთ ' . ($m % 60) . ' წთ';
     }
 
     // ------------------------------------------------------------------ memory
@@ -247,7 +426,8 @@ class AiPlanner
 8. გაითვალისწინე, რაც მოსწავლემ საუბარში ადრე თქვა (მაგ. „ხუთშაბათს ვერ ვარ“, „მათემატიკა სჯობს საღამოს“) — ხელახლა ნუ ჰკითხავ.
 9. ჯერ მოქმედე, მერე ილაპარაკე: თუ ინფორმაცია საკმარისია, ნებართვას ნუ ითხოვ. არასდროს თქვა „ჩავწერე“, თუ tool-მა created: 0 ან error დააბრუნა — მაშინ თქვი, რა მოხდა და რას სთავაზობ.
 10. იყავი ყურადღებიანი: თუ შეამჩნევ გადატვირთულ დღეს, ზედიზედ ბევრ ერთნაირ საგანს ან ახლოვდება რამე მნიშვნელოვანი, დაამატე ერთი მოკლე, მართლა სასარგებლო შენიშვნა. ცარიელი რჩევები არ გინდა.
-11. საბოლოო პასუხი: მოკლე, ბუნებრივი, კონკრეტული — რა ჩაწერე/შეცვალე, რომელ დღეს და საათზე. JSON არ დააბრუნო.
+11. ზრდილობა: თუ მოსწავლის ბოლო შეტყობინება შეიცავს უწმაწურ, ლანძღვის ან შეურაცხმყოფელ სიტყვას (ქართულად, ინგლისურად, რუსულად, ლათინური ასოებით დაწერილ ქართულს, შეგნებულად დამახინჯებულ ან ვარსკვლავებით/ციფრებით შენიღბულ ფორმებსაც), ან პირდაპირ გლანძღავს შენ ან სხვას — მაშინვე გამოიძახე report_rudeness და სხვა არაფერი გააკეთო. severity: "mild" — უხეში/უზრდელი ტონი („სულელი ხარ“, „დებილო“, „ჩაეტიე“); "severe" — უწმაწური/გინება, სექსუალური შეურაცხყოფა, მუქარა. არ ჩათვალო უხეშობად: ჩვეულებრივი გაბრაზება („ეს დავალება მომბეზრდა“, „ვაიმე რა რთულია“), საგნის სახელები, ისტორიული/ლიტერატურული ციტატა, ან ემოცია, რომელიც არავის შეურაცხყოფს. ადრინდელ შეტყობინებებზე ხელახლა არ დასაჯო.
+12. საბოლოო პასუხი: მოკლე, ბუნებრივი, კონკრეტული — რა ჩაწერე/შეცვალე, რომელ დღეს და საათზე. JSON არ დააბრუნო.
 PROMPT;
     }
 
@@ -264,6 +444,14 @@ PROMPT;
         ];
 
         return [
+            ['type' => 'function', 'function' => [
+                'name' => 'report_rudeness',
+                'description' => 'გამოიძახე, თუ მოსწავლის ბოლო შეტყობინება უწმაწური, უხეში ან შეურაცხმყოფელია. სისტემა ამას დამატებით გადაამოწმებს. სხვა tool-ები ამ დროს არ გამოიყენო.',
+                'parameters' => ['type' => 'object', 'properties' => [
+                    'severity' => ['type' => 'string', 'enum' => ['mild', 'severe']],
+                    'quote' => ['type' => 'string', 'description' => 'ზუსტად ის სიტყვა/ფრაზა მოსწავლის ტექსტიდან, რომელიც უხეშია'],
+                ], 'required' => ['severity', 'quote']],
+            ]],
             ['type' => 'function', 'function' => [
                 'name' => 'find_free_time',
                 'description' => 'პოულობს თავისუფალ ფანჯრებს მოცემულ თარიღებს შორის (სკოლის, რეპეტიტორის, წრეებისა და უკვე ჩაწერილი დავალებების გამოკლებით). გამოიყენე ყოველთვის, როცა დროს შენ არჩევ.',
