@@ -1,11 +1,5 @@
 @php
     $months = ['იან','თებ','მარ','აპრ','მაი','ივნ','ივლ','აგვ','სექ','ოქტ','ნოე','დეკ'];
-    $typeNames = [
-        'school_task' => 'სკოლის დავალება',
-        'tutor' => 'რეპეტიტორი',
-        'activity' => 'წრე / ჰობი',
-        'break' => 'დასვენება',
-    ];
     $eventNames = [
         'visit' => 'შემოვიდა საიტზე',
         'task_manual' => 'შექმნა დავალება ხელით',
@@ -191,13 +185,11 @@
             </div>
         @endunless
 
-        {{-- მთავარი დასკვნა --}}
         <section class="ad-card ad-verdict {{ $verdictTone }}">
             <h2 class="ad-h">{{ $verdictTitle }}</h2>
             <p class="ad-explain" style="font-size:.86rem;color:var(--ink)">{{ $verdictText }}</p>
         </section>
 
-        {{-- 4 მთავარი რიცხვი გასაგებ ენაზე --}}
         <div class="ad-grid ad-g4 ad-sec">
             <div class="ad-card ad-kpi">
                 <span>რეალურად იყენებს</span>
@@ -224,7 +216,6 @@
             </div>
         </div>
 
-        {{-- დამატებითი სიგნალები: რა აინტერესებთ ყველაზე მეტად --}}
         <div class="ad-grid ad-g2 ad-sec">
             <div class="ad-card">
                 <h2 class="ad-h">რომელ ფუნქციას იყენებენ ყველაზე ხშირად?</h2>
@@ -271,10 +262,9 @@
             </div>
         </div>
 
-        {{-- კონკრეტული მონაწილეების სია --}}
         <section class="ad-sec ad-card">
             <h2 class="ad-h">თითოეული მონაწილე რას აკეთებს</h2>
-            <p class="ad-explain">დააჭირე ადამიანს, რომ ნახო მისი ინფო, დავალებები, მოქმედებები და საჭიროების შემთხვევაში შეუცვალო როლი.</p>
+            <p class="ad-explain">დააჭირე ადამიანს, რომ ნახო მისი ინფო, მოქმედებები და საჭიროების შემთხვევაში შეუცვალო როლი.</p>
 
             <div class="ad-filters" style="margin-top:.8rem">
                 <input type="search" class="ad-search" wire:model.live.debounce.250ms="search" placeholder="მოძებნე სახელით ან მეილით...">
@@ -372,30 +362,16 @@
                     <div class="ad-notice">{{ session('role_status') }}</div>
                 @endif
 
-                <div class="ad-grid ad-g2" style="margin-top:1rem">
-                    <div>
-                        <h4 class="ad-h" style="font-size:.9rem">რა დავალებები დაგეგმა</h4>
-                        @forelse($inspected['tasks'] as $t)
-                            <div style="padding:.45rem 0;border-bottom:1px solid var(--line);font-size:.8rem">
-                                <b>{{ $t->title }}</b>
-                                <div class="ad-email">{{ $typeNames[$t->type] ?? $t->type }} · {{ $t->is_completed ? 'შესრულდა' : 'ჯერ არ შესრულებულა' }}</div>
-                            </div>
-                        @empty
-                            <p class="ad-explain">დავალება არ შეუქმნია.</p>
-                        @endforelse
-                    </div>
-
-                    <div>
-                        <h4 class="ad-h" style="font-size:.9rem">რა მოქმედებები შეასრულა</h4>
-                        @forelse($inspected['events'] as $ev)
-                            <div style="padding:.45rem 0;border-bottom:1px solid var(--line);font-size:.8rem;display:flex;justify-content:space-between;gap:.5rem">
-                                <span>{{ $eventNames[$ev->type] ?? $ev->type }}</span>
-                                <span class="ad-email">{{ $ago($ev->at) }}</span>
-                            </div>
-                        @empty
-                            <p class="ad-explain">მოვლენები ჯერ არ ჩაწერილა.</p>
-                        @endforelse
-                    </div>
+                <div style="margin-top:1rem">
+                    <h4 class="ad-h" style="font-size:.9rem">რა მოქმედებები შეასრულა</h4>
+                    @forelse($inspected['events'] as $ev)
+                        <div style="padding:.45rem 0;border-bottom:1px solid var(--line);font-size:.8rem;display:flex;justify-content:space-between;gap:.5rem">
+                            <span>{{ $eventNames[$ev->type] ?? $ev->type }}</span>
+                            <span class="ad-email">{{ $ago($ev->at) }}</span>
+                        </div>
+                    @empty
+                        <p class="ad-explain">მოვლენები ჯერ არ ჩაწერილა.</p>
+                    @endforelse
                 </div>
             </div>
         </div>

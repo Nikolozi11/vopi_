@@ -294,7 +294,6 @@ class Analytics extends Component
             if ($foundUser) {
                 $inspected = [
                     'user' => $foundUser,
-                    'tasks' => $tasks->where('user_id', $foundUser->id)->sortByDesc('created_at')->take(10),
                     'events' => $events->where('user_id', $foundUser->id)->sortByDesc('at')->take(15),
                 ];
             }
