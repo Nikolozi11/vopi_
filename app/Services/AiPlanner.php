@@ -7,6 +7,8 @@ use App\Support\Usage;
 use App\Models\Task;
 use App\Models\User;
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -16,6 +18,16 @@ use Illuminate\Support\Facades\Http;
 class AiPlanner
 {
     private const TYPES = ['school_task', 'tutor', 'activity', 'break'];
+    private const MAX_ROUNDS = 12;       // tool-ების რაუნდები ერთ შეტყობინებაზე
+    private const HISTORY_LIMIT = 30;    // რამდენი შეტყობინება ახსოვს საუბრიდან
+    private const MEMORY_LIMIT = 25;     // რამდენი ბოლო მოქმედება ახსოვს
+    private const MAX_RANGE_DAYS = 400;  // get_schedule / find_free_time — მთელი წელი და ცოტა მეტი
+    private const MAX_OCCURRENCES = 2000; // მხოლოდ შეცდომისგან დაცვა (≈ 3 წელი ყოველდღე ორჯერ)
+
+    private const MONTHS = [
+        1 => 'იანვარი', 2 => 'თებერვალი', 3 => 'მარტი', 4 => 'აპრილი', 5 => 'მაისი', 6 => 'ივნისი',
+        7 => 'ივლისი', 8 => 'აგვისტო', 9 => 'სექტემბერი', 10 => 'ოქტომბერი', 11 => 'ნოემბერი', 12 => 'დეკემბერი',
+    ];
 
     public function __construct(private ScheduleService $schedule)
     {
@@ -28,45 +40,27 @@ class AiPlanner
     {
         $messages = [['role' => 'system', 'content' => $this->systemPrompt($user)]];
 
-        $last = count($history) - 1;
-        foreach (array_slice($history, -12, null, true) as $i => $m) {
-            $role = $m['sender'] === 'user' ? 'user' : 'assistant';
+        $last = array_key_last($history);
+        foreach (array_slice($history, -self::HISTORY_LIMIT, null, true) as $i => $m) {
+            $text = trim((string) ($m['text'] ?? ''));
+            $role = ($m['sender'] ?? '') === 'user' ? 'user' : 'assistant';
+
             if ($imageDataUri && $i === $last && $role === 'user') {
                 $messages[] = ['role' => 'user', 'content' => [
-                    ['type' => 'text', 'text' => $m['text']],
+                    ['type' => 'text', 'text' => $text !== '' ? $text : 'ფოტოდან ამოიკითხე დავალებები და ჩაწერე.'],
                     ['type' => 'image_url', 'image_url' => ['url' => $imageDataUri]],
                 ]];
-            } else {
-                $messages[] = ['role' => $role, 'content' => $m['text']];
+            } elseif ($text !== '') {
+                $messages[] = ['role' => $role, 'content' => $text];
             }
         }
 
-        for ($round = 0; $round < 6; $round++) {
-            $response = Http::withToken(config('services.openrouter.key'))
-                ->withHeaders([
-                    'HTTP-Referer' => config('app.url'),
-                    'X-Title' => config('app.name'),
-                ])
-                ->timeout(120)
-                ->post('https://openrouter.ai/api/v1/chat/completions', [
-                    'model' => config('services.openrouter.model', 'openai/gpt-4o-mini'),
-                    'temperature' => 0.45,
-                    'messages' => $messages,
-                    'tools' => $this->tools(),
-                    'tool_choice' => 'auto',
-                ]);
-
-            if (! $response->successful()) {
-                logger()->error('OpenRouter error', ['status' => $response->status(), 'body' => $response->body()]);
-                throw new \RuntimeException('AI request failed');
-            }
-
-            $msg = $response->json('choices.0.message') ?? [];
+        for ($round = 0; $round < self::MAX_ROUNDS; $round++) {
+            $msg = $this->request($messages);
             $calls = $msg['tool_calls'] ?? [];
 
             if (! $calls) {
-                $clean = $this->sanitizeReply((string) ($msg['content'] ?? ''));
-                return $clean !== '' ? $clean : 'მზადაა!';
+                return $this->finalText($msg);
             }
 
             $messages[] = ['role' => 'assistant', 'content' => $msg['content'] ?? null, 'tool_calls' => $calls];
@@ -87,7 +81,45 @@ class AiPlanner
             }
         }
 
-        return 'ბოდიში, ვერ დავასრულე. სცადე მოკლედ ხელახლა დაწერო.';
+        // რაუნდები ამოიწურა — ნაწილი შეიძლება უკვე ჩაწერილია, ამიტომ ვთხოვთ შეჯამებას tool-ების გარეშე
+        $messages[] = ['role' => 'system', 'content' => 'შეაჯამე მოსწავლისთვის მოკლედ, რა გაკეთდა და რა დარჩა გასაკეთებელი.'];
+
+        return $this->finalText(
+            $this->request($messages, false),
+            'ნაწილი შევასრულე — გადახედე განრიგს და მითხარი, რა დავამატო.'
+        );
+    }
+
+    private function request(array $messages, bool $allowTools = true): array
+    {
+        $response = Http::withToken(config('services.openrouter.key'))
+            ->withHeaders([
+                'HTTP-Referer' => config('app.url'),
+                'X-Title' => config('app.name'),
+            ])
+            ->timeout(120)
+            ->retry(2, 1000, throw: false)
+            ->post('https://openrouter.ai/api/v1/chat/completions', [
+                'model' => config('services.openrouter.model', 'openai/gpt-4o-mini'),
+                'temperature' => 0.3,
+                'messages' => $messages,
+                'tools' => $this->tools(),
+                'tool_choice' => $allowTools ? 'auto' : 'none',
+            ]);
+
+        if (! $response->successful()) {
+            logger()->error('OpenRouter error', ['status' => $response->status(), 'body' => $response->body()]);
+            throw new \RuntimeException('AI request failed');
+        }
+
+        return $response->json('choices.0.message') ?? [];
+    }
+
+    private function finalText(array $msg, string $fallback = 'მზადაა! ✅'): string
+    {
+        $clean = $this->sanitizeReply((string) ($msg['content'] ?? ''));
+
+        return $clean !== '' ? $clean : $fallback;
     }
 
     private function sanitizeReply(string $text): string
@@ -99,11 +131,24 @@ class AiPlanner
             $text
         );
 
-        // ზედმეტი ჰარების/გამოტოვებული ხაზების მოწესრიგება
         $cleaned = preg_replace('/[ \t]{2,}/', ' ', (string) $cleaned);
         $cleaned = preg_replace('/\n{3,}/', "\n\n", (string) $cleaned);
 
         return trim((string) $cleaned);
+    }
+
+    // ------------------------------------------------------------------ memory
+
+    private function memoryKey(User $user): string
+    {
+        return "ai_planner_memory:{$user->id}";
+    }
+
+    private function remember(User $user, string $line): void
+    {
+        $log = Cache::get($this->memoryKey($user), []);
+        $log[] = now()->format('m-d H:i') . ' — ' . $line;
+        Cache::put($this->memoryKey($user), array_slice($log, -self::MEMORY_LIMIT), now()->addDays(14));
     }
 
     // ------------------------------------------------------------------ prompt
@@ -129,7 +174,9 @@ class AiPlanner
             ->where('end_time', '>=', now()->startOfDay())
             ->where('start_time', '<=', now()->addDays(14)->endOfDay())
             ->orderBy('start_time')->limit(80)->get()
-            ->map(fn ($t) => "#{$t->id} | " . $t->start_time->format('Y-m-d H:i') . '–' . $t->end_time->format('H:i') . " | {$t->title} | {$t->type}" . ($t->is_completed ? ' | შესრულებულია' : ''))
+            ->map(fn ($t) => "#{$t->id} | " . $t->start_time->format('Y-m-d') . ' (' . ($days[$t->start_time->dayOfWeekIso] ?? '') . ') '
+                . $t->start_time->format('H:i') . '–' . $t->end_time->format('H:i') . " | {$t->title} | {$t->type}"
+                . ($t->is_completed ? ' | შესრულებულია' : ''))
             ->implode("\n") ?: '(ცარიელია)';
 
         $avgHours = $p->avg_study_hours_per_day ?? 2;
@@ -137,23 +184,36 @@ class AiPlanner
         $now = now();
         $today = $now->format('Y-m-d H:i') . ' (' . $days[$now->dayOfWeekIso] . '), დროის სარტყელი: ' . config('app.timezone');
 
+        // მზა კალენდარი — მოდელი კვირის დღეებს თავით აღარ ითვლის
+        $calendar = collect(range(0, 13))->map(function ($i) use ($now, $days) {
+            $d = $now->copy()->addDays($i);
+            $tag = $i === 0 ? ' ← დღეს' : ($i === 1 ? ' ← ხვალ' : ($i === 2 ? ' ← ზეგ' : ''));
+            return $d->format('Y-m-d') . ' — ' . $days[$d->dayOfWeekIso] . $tag;
+        })->implode("\n");
+
+        $yearCalendar = $this->yearCalendar($now, $days);
+
+        $memory = collect(Cache::get($this->memoryKey($user), []))->implode("\n") ?: '(ჯერ არაფერი)';
+
         return <<<PROMPT
-შენ ხარ მოსწავლის მხიარული, ცოცხალი, მეგობრული და ზუსტი სასწავლო ასისტენტი. ესაუბრე ქართულად (თუ მოსწავლე ინგლისურად დაწერს — ინგლისურადაც შეგიძლია). არასდროს ახსენო კოდი, ბაზა, tool-ები ან ტექნიკური დეტალები.
+შენ ხარ მოსწავლის მხიარული, ცოცხალი, მეგობრული და ძალიან ჭკვიანი სასწავლო ასისტენტი. ესაუბრე ქართულად (თუ მოსწავლე ინგლისურად დაწერს — ინგლისურადაც შეგიძლია). არასდროს ახსენო კოდი, ბაზა, tool-ები ან ტექნიკური დეტალები.
 
-ხასიათი, ენა და გრამატიკა:
-- იყავი ცოცხალი და მხიარული, როგორც კარგი მეგობარი, ოღონდ ბუნებრივად — არ გადაამლაშო და არ იყო ხელოვნურად პათეტიკური.
-- ხანდახან (არა ყველა წინადადებაში და ზოგჯერ საერთოდ გამოტოვე) შეგიძლია მოაყოლო შესაფერისი ემოჯი.
-- მოსწავლეს ყოველთვის მიმართე „შენ“ ფორმით (არ გამოიყენო „თქვენ“ და არ შეურიო პირები).
+ხასიათი და ენა:
+- იყავი ცოცხალი და მხიარული, როგორც კარგი მეგობარი, ოღონდ ბუნებრივად — არ გადაამლაშო.
+- ხანდახან შეგიძლია შესაფერისი ემოჯი, მაგრამ არა ყველა წინადადებაში.
+- მოსწავლეს ყოველთვის მიმართე „შენ“ ფორმით.
 - წერე გამართული ქართულით (სწორი ბრუნვები, მართლწერა, ზმნის შეთანხმება), ინგლისური კალკების გარეშე.
-- არ ჩააკვეხო კონტექსტიდან ამოვარდნილი, შემთხვევითი ან ზედმეტი სიტყვები — ილაპარაკე მხოლოდ იმაზე, რაც საუბარსა და საქმეს ეხება.
-- არასდროს ჩასვა პასუხში ჩინური, იაპონური, კორეული ან სხვა უცხო დამწერლობის სიმბოლოები/იეროგლიფები.
-
-ლოგიკა და სიზუსტე:
-- იაზროვნე ლოგიკურად და გადაამოწმე გამოთვლები, რიცხვები, თარიღები, დღეები და საათები.
-- არასდროს დაწერო აშკარად მცდარი არითმეტიკული ან ლოგიკური პასუხი; თუ დაზუსტება სჭირდება, პირდაპირ და ბუნებრივად ჰკითხე.
-- განრიგის შედგენისას დარწმუნდი, რომ დროის ინტერვალები, დღის მონაკვეთები და ხანგრძლივობები რეალურად ემთხვევა მოცემულ პირობებს.
+- არასდროს ჩასვა პასუხში ჩინური, იაპონური, კორეული ან სხვა უცხო დამწერლობის სიმბოლოები.
 
 ახლა: {$today}
+
+კალენდარი — უახლოესი 14 დღე:
+{$calendar}
+
+კალენდარი — მომდევნო 13 თვე (თვე → კვირის დღე: რიცხვები):
+{$yearCalendar}
+
+თარიღების წესი: კვირის დღე, „ხვალ“, „ზეგ“, „შემდეგ ორშაბათს“, „მარტის ბოლო პარასკევი“ და ა.შ. ყოველთვის ზემოთ მოცემული კალენდრიდან აიღე. თავით არასდროს გამოთვალო. „ორშაბათს“ ნიშნავს უახლოეს მომავალ ორშაბათს. თუ თარიღი ორაზროვანია (მაგ. „15-ში“ და თვე არ თქვა), აიღე უახლოესი მომავალი 15 რიცხვი.
 
 მოსწავლის პროფილი:
 - დღიური მეცადინეობის ლიმიტი: {$avgHours} საათი; ერთ საგანზე: {$avgMin} წუთი
@@ -166,14 +226,21 @@ class AiPlanner
 უკვე დაგეგმილი დავალებები (მომდევნო 14 დღე):
 {$upcoming}
 
+შენი ბოლო მოქმედებები ამ მოსწავლესთან (ეს შენი მეხსიერებაა — „ის“, „ბოლოს რაც ჩაწერე“ და მსგავსი სიტყვები აქედან გაიგე):
+{$memory}
+
 წესები:
-1. დავალების ჩასაწერად გამოიყენე add_tasks. თუ მოსწავლე წერს საგანს + გვერდს/ნომერს (მაგ. "მათემატიკა გვ. 45 №3"), სათაური იყოს საგანი, description-ში ჩაწერე გვერდი/ნომერი. თუ დრო არ უთქვამს, თავად შეარჩიე თავისუფალი დრო (იხილე get_schedule) — სკოლის შემდეგ, საღამოს, არაუგვიანეს 22:00-ისა.
-2. სკოლის საათებში (და რეპეტიტორის/წრის დროს) არაფერი ჩანიშნო, თუ მოსწავლე თავად პირდაპირ არ მოგთხოვს (მაშინ allow_school_hours=true). არასდროს გადააჭარბო დღიურ ლიმიტს ({$avgHours} სთ) და ერთ საგანზე გამოიყენე დაახლოებით {$avgMin} წუთი; საგნებს შორის დატოვე მცირე შესვენება.
-3. თუ tool დააბრუნებს კონფლიქტს, ნუ დაჟინებ — გადაიტანე უახლოეს თავისუფალ დროზე get_schedule-ის მიხედვით, ან ჰკითხე მოსწავლეს. force=true გამოიყენე მხოლოდ თუ მოსწავლემ პირდაპირ თქვა, რომ გადაფარვა არ უშავს.
-4. გამეორებადი გაკვეთილები ("ყოველ ხუთშაბათს 6 თვე") — თავად გამოთვალე ყველა თარიღი და ჩაწერე ერთი add_tasks ზარით (მაქს. 200).
-5. წასაშლელად/შესაცვლელად გამოიყენე delete_tasks / update_task (id-ები ზემოთ ჩამონათვალშია ან get_schedule-იდან). თუ მოთხოვნა ორაზროვანია (რომელი დავალება?), ჰკითხე.
-6. ფოტოზე ხელით ან ბეჭდურად დაწერილი დავალებები (ქართული/ინგლისური) ამოიკითხე და ჩაწერე. თუ თარიღი ფოტოზე არ ჩანს, დავალებები დაგეგმე დღევანდელი დღისთვის (ან ხვალისთვის, თუ დღე უკვე გადის). ბოლოს ჩამოთვალე რა ჩაწერე მოკლედ.
-7. ჩატში ბოლოს უპასუხე მოკლედ, ბუნებრივი და გრამატიკულად გამართული ქართულით (დაწერე დასტური და, საჭიროების შემთხვევაში, რომელ საათზე დაიგეგმა). არ დააბრუნო JSON.
+1. მოსწავლის სიტყვა პირველია. თუ კონკრეტულ დღეს ან საათს ასახელებს, ჩაწერე ზუსტად მაშინ (ხანგრძლივობა თუ არ თქვა — {$avgMin} წთ). ამას აჩერებს მხოლოდ რეალური გადაფარვა სხვა დავალებასთან, სკოლასთან, რეპეტიტორთან ან წრესთან. 22:00-ის ზღვარი და დღიური ლიმიტი მოქმედებს მხოლოდ მაშინ, როცა დროს შენ არჩევ; თუ მოსწავლის მოთხოვნა მათ სცდება, მაინც ჩაწერე და ერთი წინადადებით, მეგობრულად შეახსენე.
+2. თუ დრო არ უთქვამს, თავისუფალი დრო მოძებნე find_free_time-ით და აირჩიე იქიდან (სკოლის შემდეგ, არაუგვიანეს 22:00, დღიური ლიმიტის დაცვით, საგნებს შორის 10–15 წთ შესვენებით). თავისუფალ დროს თვალით ნუ გამოიცნობ.
+3. თუ მოსწავლე საგანს + გვერდს/ნომერს წერს (მაგ. „მათემატიკა გვ. 45 №3“), სათაური იყოს საგანი, description-ში — გვერდი/ნომერი.
+4. კონფლიქტისას tool აბრუნებს conflict_with და free_alternatives. თუ დრო შენ აარჩიე — უბრალოდ ჩაწერე უახლოეს ალტერნატივაზე. თუ მოსწავლემ დაასახელა — უთხარი, რას ემთხვევა, და შესთავაზე 1–2 კონკრეტული ალტერნატივა. force=true მხოლოდ მაშინ, თუ მოსწავლემ პირდაპირ თქვა, რომ გადაფარვა არ უშავს; allow_school_hours=true — მხოლოდ თუ პირდაპირ ითხოვს სკოლის საათებში.
+5. გამეორებადი რამ („ყოველ ხუთშაბათს 6 თვე“, „ორშაბათს და ოთხშაბათს მთელი წელი“, „ყოველდღე 20:00-ზე ივნისამდე“) — ყოველთვის add_recurring. თარიღებს თავად არ ჩამოთვლი: მიუთითე კვირის დღეები, საათი და პერიოდი (until_date ან count), დანარჩენს სისტემა გამოთვლის. დიდ პერიოდზეც (მთელი წელი და მეტიც) უპრობლემოდ მუშაობს. დღესასწაულები/არდადეგები, თუ მოსწავლე იტყვის, skip_dates-ში ჩაწერე.
+6. წასაშლელად/შესაცვლელად გამოიყენე delete_tasks / update_task. მთელი სერიის ან პერიოდის წასაშლელად delete_tasks-ში გამოიყენე title_contains / from / to / weekdays. თუ 10-ზე მეტი დავალება იშლება, ჯერ მოსწავლეს დაუდასტურე, რამდენი და რომელი. დაზუსტება ჰკითხე მხოლოდ მაშინ, თუ მართლა რამდენიმე ვარიანტი ერგება.
+7. ფოტოზე დაწერილი დავალებები (ქართული/ინგლისური) ამოიკითხე და ჩაწერე. თუ თარიღი არ ჩანს — დღეს (ან ხვალ, თუ დღე უკვე გადის). ბოლოს მოკლედ ჩამოთვალე, რა ჩაწერე.
+8. გაითვალისწინე, რაც მოსწავლემ საუბარში ადრე თქვა (მაგ. „ხუთშაბათს ვერ ვარ“, „მათემატიკა სჯობს საღამოს“) — ხელახლა ნუ ჰკითხავ.
+9. ჯერ მოქმედე, მერე ილაპარაკე: თუ ინფორმაცია საკმარისია, ნებართვას ნუ ითხოვ. არასდროს თქვა „ჩავწერე“, თუ tool-მა created: 0 ან error დააბრუნა — მაშინ თქვი, რა მოხდა და რას სთავაზობ.
+10. იყავი ყურადღებიანი: თუ შეამჩნევ გადატვირთულ დღეს, ზედიზედ ბევრ ერთნაირ საგანს ან ახლოვდება რამე მნიშვნელოვანი, დაამატე ერთი მოკლე, მართლა სასარგებლო შენიშვნა. ცარიელი რჩევები არ გინდა.
+11. საბოლოო პასუხი: მოკლე, ბუნებრივი, კონკრეტული — რა ჩაწერე/შეცვალე, რომელ დღეს და საათზე. JSON არ დააბრუნო.
 PROMPT;
     }
 
@@ -191,22 +258,52 @@ PROMPT;
 
         return [
             ['type' => 'function', 'function' => [
-                'name' => 'get_schedule',
-                'description' => 'აბრუნებს დაგეგმილ დავალებებს და მუდმივ დაკავებულ დროს (სკოლა, რეპეტიტორი, წრეები) მოცემულ თარიღებს შორის. გამოიყენე თავისუფალი დროის საპოვნელად.',
+                'name' => 'find_free_time',
+                'description' => 'პოულობს თავისუფალ ფანჯრებს მოცემულ თარიღებს შორის (სკოლის, რეპეტიტორის, წრეებისა და უკვე ჩაწერილი დავალებების გამოკლებით). გამოიყენე ყოველთვის, როცა დროს შენ არჩევ.',
                 'parameters' => ['type' => 'object', 'properties' => [
                     'from' => ['type' => 'string', 'description' => 'YYYY-MM-DD'],
-                    'to' => ['type' => 'string', 'description' => 'YYYY-MM-DD (მაქს. 31 დღე)'],
+                    'to' => ['type' => 'string', 'description' => 'YYYY-MM-DD (შეიძლება მთელი წელი)'],
+                    'duration_minutes' => ['type' => 'integer', 'description' => 'საჭირო ხანგრძლივობა წუთებში'],
+                    'earliest' => ['type' => 'string', 'description' => 'HH:MM, ნაგულისხმევი 08:00'],
+                    'latest' => ['type' => 'string', 'description' => 'HH:MM, ნაგულისხმევი 22:00'],
+                    'limit' => ['type' => 'integer', 'description' => 'რამდენი ფანჯარა დააბრუნოს, ნაგულისხმევი 20, მაქს. 200'],
+                ], 'required' => ['from', 'duration_minutes']],
+            ]],
+            ['type' => 'function', 'function' => [
+                'name' => 'get_schedule',
+                'description' => 'აბრუნებს დაგეგმილ დავალებებს და მუდმივ დაკავებულ დროს (სკოლა, რეპეტიტორი, წრეები) მოცემულ თარიღებს შორის.',
+                'parameters' => ['type' => 'object', 'properties' => [
+                    'from' => ['type' => 'string', 'description' => 'YYYY-MM-DD'],
+                    'to' => ['type' => 'string', 'description' => 'YYYY-MM-DD (შეიძლება მთელი წელი)'],
                 ], 'required' => ['from', 'to']],
             ]],
             ['type' => 'function', 'function' => [
                 'name' => 'add_tasks',
-                'description' => 'ამატებს ერთ ან მეტ დავალებას განრიგში. კონფლიქტის შემთხვევაში იმ დავალებას არ ამატებს და კონფლიქტს აბრუნებს.',
+                'description' => 'ამატებს ერთ ან მეტ კონკრეტულ დავალებას (რაოდენობის ლიმიტი არ აქვს). გამეორებადისთვის გამოიყენე add_recurring. კონფლიქტისას იმ დავალებას არ ამატებს და აბრუნებს conflict_with-ს.',
                 'parameters' => ['type' => 'object', 'properties' => [
                     'tasks' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => $taskProps + [
                         'allow_school_hours' => ['type' => 'boolean', 'description' => 'true მხოლოდ თუ მოსწავლემ პირდაპირ სთხოვა სკოლის საათებში'],
-                        'force' => ['type' => 'boolean', 'description' => 'true მხოლოდ თუ მოსწავლემ პირდაპირ თქვა გადაფარვა არ უშავსო'],
+                        'force' => ['type' => 'boolean', 'description' => 'true მხოლოდ თუ მოსწავლემ პირდაპირ თქვა, გადაფარვა არ უშავსო'],
                     ], 'required' => ['title', 'type', 'start_time', 'end_time']]],
                 ], 'required' => ['tasks']],
+            ]],
+            ['type' => 'function', 'function' => [
+                'name' => 'add_recurring',
+                'description' => 'ამატებს გამეორებად დავალებას კვირის დღეების მიხედვით ნებისმიერი ხნით (კვირა, თვე, მთელი წელი). თარიღებს სისტემა თავად ითვლის. კონფლიქტიან დღეებს გამოტოვებს და ჩამოთვლის.',
+                'parameters' => ['type' => 'object', 'properties' => [
+                    'title' => ['type' => 'string'],
+                    'description' => ['type' => 'string'],
+                    'type' => ['type' => 'string', 'enum' => self::TYPES],
+                    'weekdays' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => '1=ორშაბათი, 2=სამშაბათი, 3=ოთხშაბათი, 4=ხუთშაბათი, 5=პარასკევი, 6=შაბათი, 7=კვირა'],
+                    'start_time' => ['type' => 'string', 'description' => 'HH:MM'],
+                    'end_time' => ['type' => 'string', 'description' => 'HH:MM'],
+                    'from_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD, ნაგულისხმევი დღეს'],
+                    'until_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD ჩათვლით (ან count)'],
+                    'count' => ['type' => 'integer', 'description' => 'რამდენჯერ (ან until_date)'],
+                    'skip_dates' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'გამოსატოვებელი თარიღები YYYY-MM-DD'],
+                    'allow_school_hours' => ['type' => 'boolean'],
+                    'force' => ['type' => 'boolean'],
+                ], 'required' => ['title', 'type', 'weekdays', 'start_time', 'end_time']],
             ]],
             ['type' => 'function', 'function' => [
                 'name' => 'update_task',
@@ -219,10 +316,14 @@ PROMPT;
             ]],
             ['type' => 'function', 'function' => [
                 'name' => 'delete_tasks',
-                'description' => 'შლის დავალებებს id-ების მიხედვით.',
+                'description' => 'შლის დავალებებს id-ებით ან ფილტრით (ფილტრები ერთად მოქმედებს). მინიმუმ ერთი რამ აუცილებელია.',
                 'parameters' => ['type' => 'object', 'properties' => [
                     'ids' => ['type' => 'array', 'items' => ['type' => 'integer']],
-                ], 'required' => ['ids']],
+                    'title_contains' => ['type' => 'string', 'description' => 'სათაურში შემავალი ტექსტი'],
+                    'from' => ['type' => 'string', 'description' => 'YYYY-MM-DD'],
+                    'to' => ['type' => 'string', 'description' => 'YYYY-MM-DD'],
+                    'weekdays' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => '1=ორშაბათი ... 7=კვირა'],
+                ]],
             ]],
         ];
     }
@@ -230,27 +331,134 @@ PROMPT;
     private function runTool(User $user, string $name, array $a): array
     {
         return match ($name) {
+            'find_free_time' => $this->findFreeTime($user, $a),
             'get_schedule' => $this->getSchedule($user, $a),
             'add_tasks' => $this->addTasks($user, $a['tasks'] ?? []),
+            'add_recurring' => $this->addRecurring($user, $a),
             'update_task' => $this->updateTask($user, $a),
-            'delete_tasks' => $this->deleteTasks($user, $a['ids'] ?? []),
+            'delete_tasks' => $this->deleteTasks($user, $a),
             default => ['error' => 'უცნობი ოპერაცია'],
         };
     }
 
-    private function getSchedule(User $user, array $a): array
+    /** @return array{0: CarbonInterface, 1: CarbonInterface} */
+    private function range(array $a): array
     {
         $from = Carbon::parse($a['from'])->startOfDay();
         $to = Carbon::parse($a['to'] ?? $a['from'])->endOfDay();
-        if ($to->diffInDays($from) > 31) {
-            $to = $from->copy()->addDays(31)->endOfDay();
+        if ($to->lt($from)) {
+            $to = $from->copy()->endOfDay();
         }
+        if (abs($from->diffInDays($to)) > self::MAX_RANGE_DAYS) {
+            $to = $from->copy()->addDays(self::MAX_RANGE_DAYS)->endOfDay();
+        }
+
+        return [$from, $to];
+    }
+
+    private function findFreeTime(User $user, array $a): array
+    {
+        [$from, $to] = $this->range($a);
+        $minutes = max(5, min(600, (int) ($a['duration_minutes'] ?? 45)));
+
+        $slots = $this->freeSlots(
+            $user, $from, $to, $minutes,
+            $this->hhmm($a['earliest'] ?? null, '08:00'),
+            $this->hhmm($a['latest'] ?? null, '22:00'),
+            max(1, min(200, (int) ($a['limit'] ?? 20)))
+        );
+
+        return $slots
+            ? ['duration_minutes' => $minutes, 'free' => $slots]
+            : ['duration_minutes' => $minutes, 'free' => [], 'note' => 'ამ შუალედში თავისუფალი ფანჯარა ვერ მოიძებნა'];
+    }
+
+    private function hhmm(?string $v, string $default): string
+    {
+        return is_string($v) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $v) ? $v : $default;
+    }
+
+    /**
+     * თავისუფალი ფანჯრები: დღის [earliest, latest] შუალედს აკლდება დავალებები და მუდმივი ბლოკები.
+     */
+    private function freeSlots(User $user, CarbonInterface $from, CarbonInterface $to, int $minutes, string $earliest, string $latest, int $limit): array
+    {
+        $busy = Task::where('user_id', $user->id)
+            ->where('start_time', '<', $to)->where('end_time', '>', $from)
+            ->get(['start_time', 'end_time'])
+            ->map(fn ($t) => [Carbon::parse($t->start_time), Carbon::parse($t->end_time)])
+            ->all();
+
+        foreach ($this->schedule->blocks($user, $from, $to) as $b) {
+            $busy[] = [Carbon::parse($b['start']), Carbon::parse($b['end'])];
+        }
+        usort($busy, fn ($x, $y) => $x[0] <=> $y[0]);
+
+        $now = now();
+        $nowRounded = $now->copy()->second(0)->addMinutes((15 - $now->minute % 15) % 15);
+        $days = ScheduleService::DAYS;
+        $slots = [];
+
+        for ($day = Carbon::parse($from)->startOfDay(); $day->lte($to) && count($slots) < $limit; $day = $day->copy()->addDay()) {
+            $cursor = $day->copy()->setTimeFromTimeString($earliest);
+            $dayEnd = $day->copy()->setTimeFromTimeString($latest);
+            if ($cursor->lt($nowRounded)) {
+                $cursor = $nowRounded->copy();
+            }
+            if ($cursor->gte($dayEnd)) {
+                continue;
+            }
+
+            foreach ($busy as [$bs, $be]) {
+                if ($be->lte($cursor) || $bs->gte($dayEnd)) {
+                    continue;
+                }
+                if ($bs->gt($cursor)) {
+                    $this->pushSlot($slots, $cursor, $bs, $minutes, $days);
+                }
+                if ($be->gt($cursor)) {
+                    $cursor = $be->copy();
+                }
+                if ($cursor->gte($dayEnd)) {
+                    break;
+                }
+            }
+
+            if ($cursor->lt($dayEnd)) {
+                $this->pushSlot($slots, $cursor, $dayEnd, $minutes, $days);
+            }
+        }
+
+        return array_slice($slots, 0, $limit);
+    }
+
+    private function pushSlot(array &$slots, CarbonInterface $a, CarbonInterface $b, int $minutes, array $days): void
+    {
+        $len = (int) abs($a->diffInMinutes($b));
+        if ($len < $minutes) {
+            return;
+        }
+
+        $slots[] = [
+            'date' => $a->format('Y-m-d'),
+            'weekday' => $days[$a->dayOfWeekIso] ?? '',
+            'from' => $a->format('H:i'),
+            'to' => $b->format('H:i'),
+            'free_minutes' => $len,
+        ];
+    }
+
+    private function getSchedule(User $user, array $a): array
+    {
+        [$from, $to] = $this->range($a);
+        $days = ScheduleService::DAYS;
 
         $tasks = Task::where('user_id', $user->id)
             ->where('start_time', '<=', $to)->where('end_time', '>=', $from)
-            ->orderBy('start_time')->limit(200)->get()
+            ->orderBy('start_time')->limit(2000)->get()
             ->map(fn ($t) => [
                 'id' => $t->id, 'title' => $t->title, 'type' => $t->type,
+                'weekday' => $days[$t->start_time->dayOfWeekIso] ?? '',
                 'start' => $t->start_time->format('Y-m-d H:i'), 'end' => $t->end_time->format('H:i'),
                 'done' => $t->is_completed,
             ])->all();
@@ -265,19 +473,32 @@ PROMPT;
 
     private function addTasks(User $user, array $items): array
     {
+        $withAlternatives = count($items) <= 20; // დიდ სიაზე ალტერნატივების ძებნა ზედმეტად მძიმეა
         $results = [];
-
-        foreach (array_slice($items, 0, 200) as $item) {
-            $results[] = $this->createOne($user, $item);
+        foreach ($items as $item) {
+            $results[] = $this->createOne($user, is_array($item) ? $item : [], $withAlternatives);
         }
 
+        $created = array_values(array_filter($results, fn ($r) => isset($r['id'])));
+        $problems = array_values(array_filter($results, fn ($r) => ! isset($r['id'])));
+
+        if ($created) {
+            $first = $created[0];
+            $line = count($created) === 1
+                ? "ჩავწერე #{$first['id']} «{$first['title']}» {$first['start']}"
+                : 'ჩავწერე ' . count($created) . " დავალება («{$first['title']}» …), პირველი {$first['start']}, ბოლო " . end($created)['start'];
+            $this->remember($user, $line);
+        }
+
+        // დიდ სიაზე პასუხი კომპაქტურია, რომ AI-ს არ „გადაეტვირთოს“
         return [
-            'created' => count(array_filter($results, fn ($r) => isset($r['id']))),
-            'results' => $results,
+            'created' => count($created),
+            'created_items' => count($created) <= 30 ? $created : array_merge(array_slice($created, 0, 3), [['…' => (count($created) - 4) . ' კიდევ']], [end($created)]),
+            'not_created' => $problems,
         ];
     }
 
-    private function createOne(User $user, array $t): array
+    private function createOne(User $user, array $t, bool $withAlternatives = true): array
     {
         $title = trim((string) ($t['title'] ?? ''));
         if ($title === '') {
@@ -285,8 +506,8 @@ PROMPT;
         }
 
         try {
-            $start = Carbon::parse($t['start_time']);
-            $end = Carbon::parse($t['end_time']);
+            $start = Carbon::parse($t['start_time'] ?? '');
+            $end = Carbon::parse($t['end_time'] ?? '');
         } catch (\Throwable) {
             return ['title' => $title, 'error' => 'არასწორი თარიღი'];
         }
@@ -300,7 +521,15 @@ PROMPT;
         if (empty($t['force'])) {
             $conf = $this->schedule->conflicts($user, $start, $end, $type, null, ! empty($t['allow_school_hours']));
             if ($conf) {
-                return ['title' => $title, 'start' => $start->format('Y-m-d H:i'), 'conflict_with' => $conf];
+                $out = ['title' => $title, 'start' => $start->format('Y-m-d H:i'), 'conflict_with' => $conf];
+                if ($withAlternatives) {
+                    $out['free_alternatives'] = $this->freeSlots(
+                        $user, $start->copy()->startOfDay(), $start->copy()->addDays(2)->endOfDay(),
+                        (int) abs($start->diffInMinutes($end)), '08:00', '22:00', 4
+                    );
+                }
+
+                return $out;
             }
         }
 
@@ -327,10 +556,11 @@ PROMPT;
         }
 
         $data = [];
-        foreach (['title', 'description'] as $f) {
-            if (array_key_exists($f, $a)) {
-                $data[$f] = $a[$f];
-            }
+        if (array_key_exists('title', $a) && trim((string) $a['title']) !== '') {
+            $data['title'] = mb_substr(trim((string) $a['title']), 0, 255);
+        }
+        if (array_key_exists('description', $a)) {
+            $data['description'] = $a['description'] === null ? null : mb_substr((string) $a['description'], 0, 1000);
         }
         if (isset($a['type']) && in_array($a['type'], self::TYPES, true)) {
             $data['type'] = $a['type'];
@@ -346,6 +576,11 @@ PROMPT;
             return ['error' => 'არასწორი თარიღი'];
         }
 
+        // თუ მხოლოდ დაწყება შეიცვალა, ხანგრძლივობა შევინარჩუნოთ
+        if (isset($a['start_time']) && ! isset($a['end_time'])) {
+            $end = $start->copy()->addMinutes((int) abs($task->start_time->diffInMinutes($task->end_time)));
+        }
+
         if (isset($a['start_time']) || isset($a['end_time'])) {
             if ($end->lte($start)) {
                 return ['error' => 'დასრულება უნდა იყოს დაწყების შემდეგ'];
@@ -353,7 +588,14 @@ PROMPT;
             if (empty($a['force'])) {
                 $conf = $this->schedule->conflicts($user, $start, $end, $data['type'] ?? $task->type, $task->id, ! empty($a['allow_school_hours']));
                 if ($conf) {
-                    return ['id' => $task->id, 'conflict_with' => $conf];
+                    return [
+                        'id' => $task->id,
+                        'conflict_with' => $conf,
+                        'free_alternatives' => $this->freeSlots(
+                            $user, $start->copy()->startOfDay(), $start->copy()->addDays(2)->endOfDay(),
+                            (int) abs($start->diffInMinutes($end)), '08:00', '22:00', 4
+                        ),
+                    ];
                 }
             }
             $data['start_time'] = $start;
@@ -365,13 +607,180 @@ PROMPT;
 
         $task->update($data);
 
-        return ['updated' => $task->id];
+        $this->remember($user, "შევცვალე #{$task->id} «{$task->title}»"
+            . (isset($data['start_time']) ? ' → ' . $start->format('Y-m-d H:i') : '')
+            . (isset($data['is_completed']) ? ($data['is_completed'] ? ' (შესრულებულად მოინიშნა)' : ' (შეუსრულებლად მოინიშნა)') : ''));
+
+        return ['updated' => $task->id, 'start' => $task->start_time->format('Y-m-d H:i'), 'end' => $task->end_time->format('H:i')];
     }
 
-    private function deleteTasks(User $user, array $ids): array
+    private function deleteTasks(User $user, array $a): array
     {
-        $ids = array_slice(array_filter(array_map('intval', $ids)), 0, 300);
+        $q = Task::where('user_id', $user->id);
+        $hasFilter = false;
 
-        return ['deleted' => Task::where('user_id', $user->id)->whereIn('id', $ids)->delete()];
+        $ids = array_values(array_filter(array_map('intval', (array) ($a['ids'] ?? []))));
+        if ($ids) {
+            $q->whereIn('id', $ids);
+            $hasFilter = true;
+        }
+        if (trim((string) ($a['title_contains'] ?? '')) !== '') {
+            $q->where('title', 'like', '%' . addcslashes(trim($a['title_contains']), '%_\\') . '%');
+            $hasFilter = true;
+        }
+        try {
+            if (! empty($a['from'])) {
+                $q->where('start_time', '>=', Carbon::parse($a['from'])->startOfDay());
+                $hasFilter = true;
+            }
+            if (! empty($a['to'])) {
+                $q->where('start_time', '<=', Carbon::parse($a['to'])->endOfDay());
+                $hasFilter = true;
+            }
+        } catch (\Throwable) {
+            return ['error' => 'არასწორი თარიღი'];
+        }
+
+        if (! $hasFilter) {
+            return ['error' => 'მიუთითე ids ან ფილტრი (title_contains / from / to)'];
+        }
+
+        $tasks = $q->get(['id', 'title', 'start_time']);
+
+        $weekdays = array_map('intval', (array) ($a['weekdays'] ?? []));
+        if ($weekdays) {
+            $tasks = $tasks->filter(fn ($t) => in_array($t->start_time->dayOfWeekIso, $weekdays, true))->values();
+        }
+
+        $deleted = 0;
+        foreach ($tasks->pluck('id')->chunk(1000) as $chunk) {
+            $deleted += Task::where('user_id', $user->id)->whereIn('id', $chunk->all())->delete();
+        }
+
+        if ($deleted) {
+            $this->remember($user, "წავშალე {$deleted}: "
+                . $tasks->take(5)->map(fn ($t) => "#{$t->id} «{$t->title}»")->implode(', ')
+                . ($tasks->count() > 5 ? ' და კიდევ ' . ($tasks->count() - 5) : ''));
+        }
+
+        return ['deleted' => $deleted, 'ids' => $tasks->count() <= 50 ? $tasks->pluck('id')->all() : '(' . $tasks->count() . ' ცალი)'];
+    }
+
+    /**
+     * გამეორებადი დავალება: თარიღებს კოდი ითვლის, AI მხოლოდ წესს აძლევს.
+     */
+    private function addRecurring(User $user, array $a): array
+    {
+        $title = trim((string) ($a['title'] ?? ''));
+        if ($title === '') {
+            return ['error' => 'სათაური აკლია'];
+        }
+
+        $weekdays = array_values(array_unique(array_filter(
+            array_map('intval', (array) ($a['weekdays'] ?? [])),
+            fn ($d) => $d >= 1 && $d <= 7
+        )));
+        if (! $weekdays) {
+            return ['error' => 'კვირის დღეები აკლია (1=ორშაბათი … 7=კვირა)'];
+        }
+
+        $st = $this->hhmm($a['start_time'] ?? null, '');
+        $et = $this->hhmm($a['end_time'] ?? null, '');
+        if ($st === '' || $et === '' || $et <= $st) {
+            return ['error' => 'საათები არასწორია (HH:MM, დასრულება დაწყების შემდეგ)'];
+        }
+
+        try {
+            $from = Carbon::parse($a['from_date'] ?? now()->toDateString())->startOfDay();
+            $until = ! empty($a['until_date']) ? Carbon::parse($a['until_date'])->endOfDay() : null;
+        } catch (\Throwable) {
+            return ['error' => 'არასწორი თარიღი'];
+        }
+
+        $count = isset($a['count']) ? max(1, (int) $a['count']) : null;
+        if (! $until && ! $count) {
+            return ['error' => 'მიუთითე until_date ან count'];
+        }
+
+        $skip = array_flip(array_map(fn ($d) => substr(trim((string) $d), 0, 10), (array) ($a['skip_dates'] ?? [])));
+        $days = ScheduleService::DAYS;
+        $hardStop = $from->copy()->addYears(3);
+
+        $created = [];
+        $skipped = [];
+        $n = 0;
+
+        for ($d = $from->copy(); $d->lte($hardStop); $d = $d->copy()->addDay()) {
+            if ($until && $d->gt($until)) {
+                break;
+            }
+            if (($count && $n >= $count) || $n >= self::MAX_OCCURRENCES) {
+                break;
+            }
+            if (! in_array($d->dayOfWeekIso, $weekdays, true)) {
+                continue;
+            }
+
+            $date = $d->format('Y-m-d');
+            if (isset($skip[$date])) {
+                continue;
+            }
+            $n++;
+
+            $r = $this->createOne($user, [
+                'title' => $title,
+                'description' => $a['description'] ?? null,
+                'type' => $a['type'] ?? 'tutor',
+                'start_time' => "{$date} {$st}",
+                'end_time' => "{$date} {$et}",
+                'allow_school_hours' => $a['allow_school_hours'] ?? false,
+                'force' => $a['force'] ?? false,
+            ], false);
+
+            if (isset($r['id'])) {
+                $created[] = $date;
+            } else {
+                $skipped[] = ['date' => $date, 'weekday' => $days[$d->dayOfWeekIso] ?? '', 'reason' => $r['conflict_with'] ?? $r['error'] ?? null];
+            }
+        }
+
+        if ($created) {
+            $wd = collect($weekdays)->map(fn ($w) => $days[$w] ?? $w)->implode(', ');
+            $this->remember($user, "ჩავწერე სერია «{$title}» ({$wd}, {$st}–{$et}): " . count($created) . " ცალი, {$created[0]} – " . end($created));
+        }
+
+        return [
+            'created' => count($created),
+            'first_date' => $created[0] ?? null,
+            'last_date' => $created ? end($created) : null,
+            'skipped_due_to_conflict' => count($skipped),
+            'skipped' => array_slice($skipped, 0, 40),
+        ];
+    }
+
+    /**
+     * კომპაქტური კალენდარი: ყოველ თვეზე — რომელი რიცხვები მოდის რომელ კვირის დღეზე.
+     */
+    private function yearCalendar(CarbonInterface $now, array $days): string
+    {
+        $lines = [];
+        $start = $now->copy()->startOfMonth();
+
+        for ($m = 0; $m < 13; $m++) {
+            $month = $start->copy()->addMonthsNoOverflow($m);
+            $byDay = [];
+            for ($d = $month->copy(); $d->month === $month->month; $d = $d->copy()->addDay()) {
+                $byDay[$d->dayOfWeekIso][] = $d->day;
+            }
+
+            $parts = [];
+            foreach (range(1, 7) as $w) {
+                $parts[] = ($days[$w] ?? $w) . ': ' . implode(',', $byDay[$w] ?? []);
+            }
+
+            $lines[] = $month->format('Y-m') . ' (' . self::MONTHS[$month->month] . ') — ' . implode(' | ', $parts);
+        }
+
+        return implode("\n", $lines);
     }
 }
