@@ -77,7 +77,8 @@
                         @if(auth()->user()->role === 'admin')
                             <a href="/admin"
                                title="ადმინ პანელი"
-                               class="p-2.5 sm:px-3.5 sm:py-2 rounded-xl border text-xs font-bold transition-all flex items-center gap-2 shadow-sm {{ request()->is('admin*') ? 'ring-2 ring-indigo-500/50' : '' }}"
+                               aria-label="ადმინ პანელი"
+                               class="w-10 h-10 rounded-2xl border text-xs font-bold transition-all flex items-center justify-center shadow-sm {{ request()->is('admin*') ? 'ring-2 ring-indigo-500/50' : '' }}"
                                :class="darkMode ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25' : 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'">
                                 <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
                                     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
@@ -101,15 +102,15 @@
                         <!-- მზის აიქონი (ჩანს, როცა darkMode აქტიურია) -->
                         <span x-show="darkMode" class="inline-flex items-center justify-center" style="display: none;">
                             <svg class="w-5 h-5 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
-                                <circle cx="12" cy="12" r="4"/>
-                                <path d="M12 2v2"/>
-                                <path d="M12 20v2"/>
-                                <path d="m4.93 4.93 1.41 1.41"/>
-                                <path d="m17.66 17.66 1.41 1.41"/>
-                                <path d="M2 12h2"/>
-                                <path d="M20 12h2"/>
-                                <path d="m6.34 17.66-1.41 1.41"/>
-                                <path d="m19.07 4.93-1.41 1.41"/>
+                                <circle cx="12" cy="12" r="5"/>
+                                <path d="M12 1v2"/>
+                                <path d="M12 21v2"/>
+                                <path d="M4.22 4.22l1.42 1.42"/>
+                                <path d="M18.36 18.36l1.42 1.42"/>
+                                <path d="M1 12h2"/>
+                                <path d="M21 12h2"/>
+                                <path d="M4.22 19.78l1.42-1.42"/>
+                                <path d="M18.36 5.64l1.42-1.42"/>
                             </svg>
                         </span>
                     </button>
