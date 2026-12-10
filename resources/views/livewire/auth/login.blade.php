@@ -6,7 +6,7 @@
         <img src="/images/logo.png" alt="Vopi Logo" class="inline-flex items-center justify-center w-16 h-16">
         <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight transition-colors"
             :class="darkMode ? 'text-white' : 'text-slate-900'">
-            მოგესალმები ისევ 👋
+            ავტორიზაცია
         </h2>
         <p class="mt-2 text-sm transition-colors"
            :class="darkMode ? 'text-slate-400' : 'text-slate-500'">

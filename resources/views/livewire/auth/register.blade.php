@@ -5,7 +5,7 @@
         <!-- ჰედერი -->
         <div class="text-center mb-6">
             <img src="/images/logo.png" alt="Vopi Logo" class="inline-flex items-center justify-center w-14 h-14">
-            <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight transition-colors" :class="darkMode ? 'text-white' : 'text-slate-900'">Vopi Platform</h2>
+            <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight transition-colors" :class="darkMode ? 'text-white' : 'text-slate-900'">რეგისტრაცია</h2>
             <p class="mt-2 text-sm transition-colors" :class="darkMode ? 'text-slate-400' : 'text-slate-500'">შექმენით ანგარიში და მართეთ სასწავლო პროცესი AI-სთან ერთად</p>
         </div>
 
