@@ -145,7 +145,6 @@
             installPrompt: null,
             isInstallable: false,
             isIos: false,
-            showIosGuide: false,
             init() {
                 const isStandalone =
                     window.matchMedia('(display-mode: standalone)').matches ||
@@ -157,7 +156,7 @@
                 }
 
                 const ua = window.navigator.userAgent || '';
-                this.isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+                this.isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
                 if (this.isIos) {
                     this.isInstallable = true;
@@ -171,7 +170,6 @@
 
                 window.addEventListener('appinstalled', () => {
                     this.isInstallable = false;
-                    this.showIosGuide = false;
                     this.installPrompt = null;
                 });
             },
@@ -188,22 +186,13 @@
                 }
 
                 if (this.isIos) {
-                    this.showIosGuide = !this.showIosGuide;
+                    window.location.href = '{{ route('ios.profile') }}';
                 }
             }
         }"
         x-show="isInstallable"
         class="fixed bottom-6 left-6 z-50 max-w-xs"
         style="display: none;">
-
-        <div x-show="showIosGuide"
-             x-transition
-             style="display: none;"
-             class="mb-2.5 p-3.5 rounded-2xl border shadow-xl text-xs leading-relaxed"
-             :class="darkMode ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-200 text-slate-700'">
-            <div class="font-bold mb-1">iPhone-ზე დაყენება:</div>
-            <div>დააჭირე Safari-ში <strong>Share</strong> ღილაკს და აირჩიე <strong>Add to Home Screen</strong>.</div>
-        </div>
 
         <button @click="installApp()"
                 class="px-4 py-3 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white rounded-2xl shadow-2xl shadow-indigo-600/50 font-semibold text-xs flex items-center gap-2 transition cursor-pointer">

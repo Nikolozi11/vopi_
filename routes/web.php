@@ -80,3 +80,65 @@ Route::get('/cron/tick', function () {
 
     return response(trim(Artisan::output()) ?: 'ok');
 });
+
+// iPhone-ზე (iOS) პირდაპირი აპლიკაციის (Web Clip) პროფილის გადმოწერა
+Route::get('/ios-app.mobileconfig', function () {
+    $appUrl = url('/');
+    $iconPath = public_path('images/logo.png');
+    $iconBase64 = file_exists($iconPath) ? base64_encode(file_get_contents($iconPath)) : '';
+
+    $xml = '<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>FullScreen</key>
+            <true/>
+            <key>Icon</key>
+            <data>' . $iconBase64 . '</data>
+            <key>IsRemovable</key>
+            <true/>
+            <key>Label</key>
+            <string>Vopi</string>
+            <key>PayloadDescription</key>
+            <string>Vopi Platform Web Application</string>
+            <key>PayloadDisplayName</key>
+            <string>Vopi</string>
+            <key>PayloadIdentifier</key>
+            <string>ge.vopi.webclip</string>
+            <key>PayloadType</key>
+            <string>com.apple.webClip.managed</string>
+            <key>PayloadUUID</key>
+            <string>550e8400-e29b-41d4-a716-446655440001</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+            <key>Precomposed</key>
+            <true/>
+            <key>URL</key>
+            <string>' . htmlspecialchars($appUrl, ENT_XML1) . '</string>
+        </dict>
+    </array>
+    <key>PayloadDescription</key>
+    <string>დააინსტალირეთ Vopi Platform თქვენს iPhone-ზე</string>
+    <key>PayloadDisplayName</key>
+    <string>Vopi Platform</string>
+    <key>PayloadIdentifier</key>
+    <string>ge.vopi.profile</string>
+    <key>PayloadRemovalDisallowed</key>
+    <false/>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>550e8400-e29b-41d4-a716-446655440000</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+</dict>
+</plist>';
+
+    return response($xml, 200, [
+        'Content-Type' => 'application/x-apple-aspen-config; charset=utf-8',
+        'Content-Disposition' => 'attachment; filename="Vopi.mobileconfig"',
+    ]);
+})->name('ios.profile');

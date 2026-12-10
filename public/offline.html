@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ოფლაინ რეჟიმი • Vopi</title>
+    <style>
+        :root {
+            --bg-deep: #060913;
+            --bg-surface: rgba(15, 23, 42, 0.55);
+            --blue: #3b82f6;
+            --purple: #8b5cf6;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --border-subtle: rgba(148, 163, 184, 0.14);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            min-height: 100vh;
+            background-color: var(--bg-deep);
+            background-image:
+                radial-gradient(circle at 50% 35%, rgba(59, 130, 246, 0.14) 0%, transparent 50%),
+                radial-gradient(circle at 50% 65%, rgba(139, 92, 246, 0.12) 0%, transparent 55%);
+            color: var(--text-main);
+            font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            text-align: center;
+            overflow: hidden;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 440px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            animation: appear 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        @keyframes appear {
+            from {
+                opacity: 0;
+                transform: translateY(14px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* მბრუნავი ორბიტის წრე */
+        .orbit-wrapper {
+            position: relative;
+            width: 210px;
+            height: 210px;
+            margin-bottom: 28px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .orbit-glow {
+            position: absolute;
+            width: 130px;
+            height: 130px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(99, 102, 241, 0.28), transparent 70%);
+            filter: blur(18px);
+            pointer-events: none;
+        }
+
+        .orbit-svg {
+            width: 100%;
+            height: 100%;
+            overflow: visible;
+        }
+
+        .spin-outer {
+            transform-origin: 150px 150px;
+            animation: spin 22s linear infinite;
+        }
+
+        .spin-inner {
+            transform-origin: 150px 150px;
+            animation: spinRev 11s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        @keyframes spinRev {
+            to { transform: rotate(-360deg); }
+        }
+
+        /* სათაური და აღწერა */
+        h1 {
+            font-size: clamp(24px, 4.5vw, 30px);
+            font-weight: 800;
+            letter-spacing: -0.025em;
+            color: var(--text-main);
+            margin-bottom: 12px;
+        }
+
+        p {
+            font-size: 15px;
+            line-height: 1.65;
+            color: var(--text-muted);
+            max-width: 360px;
+            margin-bottom: 32px;
+        }
+
+        /* ღილაკი */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            padding: 14px 32px;
+            border-radius: 14px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 10px 30px -6px rgba(59, 130, 246, 0.45);
+            transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 14px 34px -4px rgba(124, 58, 237, 0.55);
+            filter: brightness(1.08);
+        }
+
+        .btn:active {
+            transform: translateY(0) scale(0.98);
+        }
+
+        .btn svg {
+            transition: transform 0.45s ease;
+        }
+
+        .btn:hover svg {
+            transform: rotate(180deg);
+        }
+
+        /* ქვედა მინიმალისტური სტატუსი */
+        .status {
+            margin-top: 28px;
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+            padding: 7px 14px;
+            border-radius: 999px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            font-size: 12.5px;
+            color: var(--text-muted);
+        }
+
+        .pulse-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #f59e0b;
+            box-shadow: 0 0 10px #f59e0b;
+            animation: pulse 1.6s infinite ease-in-out;
+        }
+
+        .pulse-dot.online {
+            background: #10b981;
+            box-shadow: 0 0 10px #10b981;
+            animation: none;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.4; transform: scale(0.8); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="orbit-wrapper">
+            <div class="orbit-glow"></div>
+            <svg class="orbit-svg" viewBox="0 0 300 300" fill="none">
+                <defs>
+                    <linearGradient id="orbitGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#3b82f6"/>
+                        <stop offset="100%" stop-color="#8b5cf6"/>
+                    </linearGradient>
+                    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+                        <feGaussianBlur stdDeviation="4" result="blur"/>
+                        <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+                    </filter>
+                </defs>
+
+                <!-- გარე წყვეტილი ორბიტა -->
+                <circle class="spin-outer" cx="150" cy="150" r="126" stroke="rgba(148, 163, 184, 0.22)" stroke-width="1.5" stroke-dasharray="6 10"/>
+
+                <!-- შუა მბრუნავი ორბიტა მანათობელი თანამგზავრით -->
+                <g class="spin-inner">
+                    <circle cx="150" cy="150" r="88" stroke="url(#orbitGrad)" stroke-width="2" stroke-opacity="0.55"/>
+                    <circle cx="150" cy="62" r="7" fill="#8b5cf6" filter="url(#glow)"/>
+                    <circle cx="150" cy="62" r="3" fill="#ffffff"/>
+                </g>
+
+                <!-- ცენტრალური მუქი ბირთვი -->
+                <circle cx="150" cy="150" r="50" fill="#0f172a" stroke="rgba(139, 92, 246, 0.35)" stroke-width="2"/>
+
+                <!-- გათიშული კავშირის სიმბოლო ცენტრში -->
+                <path d="M135 165L165 135" stroke="#3b82f6" stroke-width="3" stroke-linecap="round"/>
+                <path d="M142 137H163V158" stroke="#8b5cf6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="135" cy="165" r="4" fill="#3b82f6"/>
+            </svg>
+        </div>
+
+        <h1>კავშირი გაწყვეტილია</h1>
+        <p>ინტერნეტთან წვდომა დროებით არ არის. შეამოწმე ქსელი ან დაელოდე — კავშირის აღდგენისთანავე გვერდი თავისით განახლდება.</p>
+
+        <button class="btn" id="reload-btn" onclick="manualRetry()">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                <path d="M3 3v5h5"/>
+                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+                <path d="M16 16h5v5"/>
+            </svg>
+            <span id="btn-text">ხელახლა ცდა</span>
+        </button>
+
+        <div class="status">
+            <span class="pulse-dot" id="net-dot"></span>
+            <span id="net-text">კავშირის მოლოდინში...</span>
+        </div>
+    </div>
+
+    <script>
+        const dot = document.getElementById('net-dot');
+        const netText = document.getElementById('net-text');
+        const btnText = document.getElementById('btn-text');
+
+        function onReconnect() {
+            dot.classList.add('online');
+            netText.textContent = 'კავშირი აღდგა! იტვირთება...';
+            btnText.textContent = 'იტვირთება...';
+            setTimeout(() => window.location.reload(), 400);
+        }
+
+        function manualRetry() {
+            netText.textContent = 'მოწმდება კავშირი...';
+            setTimeout(() => window.location.reload(), 250);
+        }
+
+        window.addEventListener('online', onReconnect);
+    </script>
+</body>
+</html>
