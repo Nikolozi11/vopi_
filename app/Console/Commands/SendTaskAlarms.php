@@ -14,8 +14,8 @@ class SendTaskAlarms extends Command
 
     protected $description = 'აგზავნის "მაღვიძარა" push შეტყობინებებს დავალების დაწყებასა და დასრულებაზე';
 
-    private const MAX_REPEATS = 5;   // რამდენჯერ დარეკოს დასრულებაზე
-    private const WINDOW_MIN = 10;   // რამდენ წუთში უკან ვუშვებთ ძველ დავალებებს
+    private const MAX_REPEATS = 5;
+    private const WINDOW_HOURS = 12;
 
     public static function stopToken(int $taskId): string
     {
@@ -29,22 +29,28 @@ class SendTaskAlarms extends Command
 
     public function handle(): int
     {
-        $now = now();
+        $now = now('Asia/Tbilisi');
+        $windowStart = $now->copy()->subHours(self::WINDOW_HOURS);
 
-        // 1) დაწყება: ერთხელ
+        // 1) დაწყება: ერთხელ (თუ დავალება ჯერ არ დასრულებულა)
         $starting = Task::where('is_completed', false)
             ->whereNull('start_notified_at')
             ->where('start_time', '<=', $now)
-            ->where('start_time', '>=', $now->copy()->subMinutes(self::WINDOW_MIN))
+            ->where('start_time', '>=', $windowStart)
+            ->where('end_time', '>', $now)
             ->get();
 
-        // 2) დასრულება: გამეორებით, სანამ არ გაჩერდება / არ მოინიშნება შესრულებულად
+        // 2) დასრულება: გამეორებით (NULL-ის ჩათვლით)
         $ending = Task::where('is_completed', false)
-            ->where('notify_count', '<', self::MAX_REPEATS)
+            ->where(function ($q) {
+                $q->whereNull('notify_count')
+                  ->orWhere('notify_count', '<', self::MAX_REPEATS);
+            })
             ->where('end_time', '<=', $now)
-            ->where('end_time', '>=', $now->copy()->subMinutes(self::WINDOW_MIN))
+            ->where('end_time', '>=', $windowStart)
             ->where(function ($q) use ($now) {
-                $q->whereNull('notified_at')->orWhere('notified_at', '<=', $now->copy()->subSeconds(55));
+                $q->whereNull('notified_at')
+                  ->orWhere('notified_at', '<=', $now->copy()->subSeconds(50));
             })
             ->get();
 
@@ -55,7 +61,7 @@ class SendTaskAlarms extends Command
         $public = config('services.vapid.public');
         $private = config('services.vapid.private');
         if (! $public || ! $private) {
-            $this->error('VAPID გასაღებები არ არის კონფიგურირებული (services.vapid.public / private).');
+            $this->error('VAPID გასაღებები არ არის კონფიგურირებული.');
             return self::FAILURE;
         }
 
@@ -72,7 +78,10 @@ class SendTaskAlarms extends Command
 
         foreach ($ending as $task) {
             $this->queueTask($webPush, $task, 'end');
-            $task->forceFill(['notified_at' => $now, 'notify_count' => $task->notify_count + 1])->save();
+            $task->forceFill([
+                'notified_at' => $now,
+                'notify_count' => (int) ($task->notify_count ?? 0) + 1,
+            ])->save();
         }
 
         foreach ($webPush->flush() as $report) {
@@ -83,7 +92,7 @@ class SendTaskAlarms extends Command
             }
         }
 
-        $this->info('დაწყება: ' . $starting->count() . ', დასრულება: ' . $ending->count());
+        $this->info('დაწყება: ' . $starting->count() . ', დასრულება: ' . $ending->count() . ' (' . $now->format('H:i:s') . ')');
 
         return self::SUCCESS;
     }
@@ -91,7 +100,7 @@ class SendTaskAlarms extends Command
     private function queueTask(WebPush $webPush, Task $task, string $kind): void
     {
         $time = $task->start_time->format('H:i') . '–' . $task->end_time->format('H:i');
-        $head = $kind === 'start' ? 'დაიწყო' : 'დრო ამოიწურა';
+        $head = $kind === 'start' ? '▶ დაიწყო' : '⏰ დრო ამოიწურა';
 
         $lines = [$head . ' · ' . $time];
         if ($task->description) {

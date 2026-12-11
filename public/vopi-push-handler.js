@@ -1,6 +1,3 @@
-// დაამატე შენი service worker-ის (sw.js) პირველ ხაზზე:
-//   importScripts('/vopi-push-handler.js');
-
 self.addEventListener('push', (event) => {
     let data = {};
     try {
@@ -15,11 +12,15 @@ self.addEventListener('push', (event) => {
             icon: '/images/icon-192.png',
             badge: '/images/icon-192.png',
             tag: data.tag || 'vopi-task',
-            renotify: true,                       // ყოველ გამეორებაზე თავიდან დარეკოს
-            requireInteraction: true,             // არ ქრება, სანამ არ დააჭერ
+            renotify: true,
+            requireInteraction: true,
             silent: false,
             vibrate: [600, 200, 600, 200, 600, 200, 1000],
-            data: { url: data.url || '/dashboard', stop_url: data.stop_url || null, done_url: data.done_url || null },
+            data: {
+                url: data.url || '/dashboard',
+                stop_url: data.stop_url || null,
+                done_url: data.done_url || null,
+            },
             actions: data.done_url
                 ? [
                     { action: 'done', title: '✔ შევასრულე' },
@@ -57,10 +58,4 @@ self.addEventListener('notificationclick', (event) => {
             return self.clients.openWindow(url);
         })])
     );
-});
-
-// ნოტიფიკაციის სვაიპი/დახურვაც აჩერებს გამეორებას
-self.addEventListener('notificationclose', (event) => {
-    const d = event.notification.data || {};
-    if (d.stop_url) event.waitUntil(fetch(d.stop_url, { mode: 'no-cors' }).catch(() => {}));
 });
