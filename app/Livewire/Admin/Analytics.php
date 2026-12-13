@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Livewire\Admin\Analytics;
+namespace App\Livewire\Admin;
 
 use App\Models\Task;
 use App\Models\User;
