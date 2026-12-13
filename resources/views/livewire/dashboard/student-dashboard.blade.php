@@ -226,7 +226,7 @@
             padding: 1.1rem 1.1rem calc(1.25rem + env(safe-area-inset-bottom)); animation: pd-up .22s ease-out; }
         @media (min-width: 640px) { .pd-overlay { align-items: center; } .pd-sheet { border-radius: 26px; } }
         @keyframes pd-up { from { transform: translateY(24px); opacity: .4; } to { transform: none; opacity: 1; } }
-        @media (prefers-reduced-motion: reduce) { .pd-sheet, .pd-mic.on, .pd-modal-card { animation: none; } .pd * { transition-duration: .01ms !important; } }
+        @media (prefers-reduced-motion: reduce) { .pd-sheet, .pd-mic.on, .pd-modal-backdrop, .pd-modal-card, .pd-toast { animation: none; } .pd * { transition-duration: .01ms !important; } }
         .pd-grab { width: 2.5rem; height: 4px; border-radius: 4px; background: var(--line); margin: 0 auto .8rem; }
         .pd-label { display: block; font-size: .78rem; font-weight: 600; color: var(--muted); margin-bottom: .3rem; }
         .pd-field { width: 100%; padding: .7rem .85rem; font-size: 16px; border-radius: 12px; background: var(--surface2); color: var(--ink); border: 1px solid transparent; transition: border-color .15s; font-family: inherit; }
@@ -251,19 +251,53 @@
         .pd-warn { background: var(--warn-bg); color: var(--warn-ink); border-radius: 14px; padding: .8rem .9rem; font-size: .82rem; }
 
         /* ---------- პროფესიონალური მოდალ-ალერტი ---------- */
-        .pd-modal-backdrop { position: fixed; inset: 0; z-index: 10005; background: rgba(8,10,24,.62); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 1rem; }
-        .pd-modal-card { width: 100%; max-width: 24rem; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 22px; padding: 1.25rem; box-shadow: 0 24px 60px -16px rgba(8,10,24,.55); animation: pd-up .18s ease-out; }
+        @keyframes pd-fade-in { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes pd-fade-out { from { opacity: 1; } to { opacity: 0; } }
+        @keyframes pd-pop-in {
+            0% { opacity: 0; transform: translateY(10px) scale(.94); }
+            100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes pd-pop-out {
+            0% { opacity: 1; transform: translateY(0) scale(1); }
+            100% { opacity: 0; transform: translateY(6px) scale(.96); }
+        }
+        @keyframes pd-toast-in {
+            0% { opacity: 0; transform: translate(-50%, -14px) scale(.95); }
+            100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+        }
+        @keyframes pd-spin { to { transform: rotate(360deg); } }
+
+        .pd-modal-backdrop {
+            position: fixed; inset: 0; z-index: 10005;
+            background: rgba(8,10,24,.62); backdrop-filter: blur(4px);
+            display: flex; align-items: center; justify-content: center; padding: 1rem;
+            animation: pd-fade-in .14s cubic-bezier(.16,1,.3,1) forwards;
+        }
+        .pd-modal-backdrop.closing { animation: pd-fade-out .11s ease-in forwards; }
+
+        .pd-modal-card {
+            width: 100%; max-width: 24rem;
+            background: var(--surface); color: var(--ink);
+            border: 1px solid var(--line); border-radius: 22px; padding: 1.25rem;
+            box-shadow: 0 24px 60px -16px rgba(8,10,24,.55);
+            will-change: transform, opacity;
+            animation: pd-pop-in .16s cubic-bezier(.16,1,.3,1) forwards;
+        }
+        .pd-modal-backdrop.closing .pd-modal-card { animation: pd-pop-out .11s ease-in forwards; }
+
         .pd-modal-head { display: flex; align-items: flex-start; gap: .8rem; }
-        .pd-modal-badge { width: 2.5rem; height: 2.5rem; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-        .pd-modal-badge.info { background: var(--brand-soft); color: var(--brand); }
+        .pd-modal-badge { width: 2.5rem; height: 2.5rem; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background-color .15s, color .15s; }
+        .pd-modal-badge.info, .pd-modal-badge.loading { background: var(--brand-soft); color: var(--brand); }
         .pd-modal-badge.success { background: var(--ok-soft); color: var(--ok); }
         .pd-modal-badge.warning { background: var(--warn-bg); color: var(--warn-ink); }
         .pd-modal-badge.error { background: var(--err-soft); color: var(--danger); }
+        .pd-spin { animation: pd-spin .7s linear infinite; }
         .pd-modal-title { font-weight: 700; font-size: 1rem; line-height: 1.3; }
         .pd-modal-msg { margin-top: .35rem; font-size: .86rem; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
         .pd-modal-foot { margin-top: 1.1rem; display: flex; justify-content: flex-end; gap: .5rem; }
-        .pd-modal-ok { height: 2.5rem; padding: 0 1.25rem; border-radius: 12px; background: var(--brand); color: #fff; font-weight: 700; font-size: .85rem; transition: filter .15s; }
+        .pd-modal-ok { height: 2.5rem; padding: 0 1.25rem; border-radius: 12px; background: var(--brand); color: #fff; font-weight: 700; font-size: .85rem; transition: filter .12s, transform .1s; }
         .pd-modal-ok:hover { filter: brightness(1.08); }
+        .pd-modal-ok:active { transform: scale(.97); }
 
         /* ---------- ღილაკები და ჩატი ---------- */
         .pd-fabs { position: fixed; right: 1rem; bottom: calc(1.1rem + env(safe-area-inset-bottom)); z-index: 9980; display: flex; flex-direction: column; align-items: flex-end; gap: .7rem; }
@@ -300,7 +334,7 @@
         .pd-alarm-btns { display: grid; gap: .6rem; }
         .pd-btn.good { background: #1FA971; }
         .pd-btn.bad { background: var(--danger); }
-        .pd-toast { position: fixed; z-index: 10001; left: 50%; transform: translateX(-50%); top: 1rem; max-width: calc(100% - 2rem); background: var(--brand); color: #fff; padding: .7rem 1rem; border-radius: 14px; font-weight: 600; font-size: .9rem; box-shadow: 0 14px 30px -10px rgba(0,0,0,.5); }
+        .pd-toast { position: fixed; z-index: 10001; left: 50%; transform: translateX(-50%); top: 1rem; max-width: calc(100% - 2rem); background: var(--brand); color: #fff; padding: .7rem 1rem; border-radius: 14px; font-weight: 600; font-size: .9rem; box-shadow: 0 14px 30px -10px rgba(0,0,0,.5); animation: pd-toast-in .16s cubic-bezier(.16,1,.3,1) forwards; }
     </style>
 
     <div class="pd-wrap">
@@ -496,7 +530,7 @@
                         </span>
                         <input type="checkbox" wire:model="pushEnabled" onchange="togglePushAlarm(this)" class="pd-switch" aria-label="მაღვიძარას ჩართვა">
                     </label>
-                    <button type="button" wire:click="sendTestPush" wire:loading.attr="disabled" wire:target="sendTestPush" class="pd-link" style="margin-top:.8rem">შეტყობინების ტესტი</button>
+                    <button type="button" wire:click="sendTestPush" onclick="vopiNotify('იგზავნება სატესტო შეტყობინება...', 'loading', 'შეტყობინების ტესტი')" wire:loading.attr="disabled" wire:target="sendTestPush" class="pd-link" style="margin-top:.8rem">შეტყობინების ტესტი</button>
                 </div>
             </aside>
         </div>
@@ -652,40 +686,52 @@
         </div>
     @endif
 
-    {{-- დიზაინის ალერტ-მოდალი (alert()-ის შემცვლელი) --}}
+    {{-- დიზაინის ალერტ-მოდალი (მყისიერი ანიმაციით) --}}
     <div x-data="{
             open: false,
+            closing: false,
             type: 'info',
             title: '',
             message: '',
+            closeTimer: null,
             show(detail) {
+                clearTimeout(this.closeTimer);
+                this.closing = false;
                 this.type = detail.type || 'info';
                 this.title = detail.title || 'შეტყობინება';
                 this.message = detail.message || '';
                 this.open = true;
             },
             close() {
-                this.open = false;
+                if (!this.open || this.closing) return;
+                this.closing = true;
+                this.closeTimer = setTimeout(() => {
+                    this.open = false;
+                    this.closing = false;
+                }, 110);
             }
          }"
          @vopi-alert.window="show($event.detail || {})"
          @vopi-close-alert.window="close()"
          wire:ignore.self>
         <template x-if="open">
-            <div class="pd-modal-backdrop" @click.self="close()" role="alertdialog" aria-modal="true">
+            <div class="pd-modal-backdrop" :class="{ 'closing': closing }" @click.self="close()" role="alertdialog" aria-modal="true">
                 <div class="pd-modal-card">
                     <div class="pd-modal-head">
                         <div class="pd-modal-badge" :class="type">
                             <template x-if="type === 'success'">{!! $ic($I['check'], 'pd-ic') !!}</template>
                             <template x-if="type === 'warning' || type === 'error'">{!! $ic($I['alert'], 'pd-ic') !!}</template>
                             <template x-if="type === 'info'">{!! $ic($I['bell'], 'pd-ic') !!}</template>
+                            <template x-if="type === 'loading'">
+                                <svg class="pd-ic pd-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                            </template>
                         </div>
                         <div style="min-width:0;flex:1">
                             <div class="pd-modal-title" x-text="title"></div>
                             <p class="pd-modal-msg" x-text="message"></p>
                         </div>
                     </div>
-                    <div class="pd-modal-foot">
+                    <div class="pd-modal-foot" x-show="type !== 'loading'">
                         <button type="button" class="pd-modal-ok" @click="close()">კარგი</button>
                     </div>
                 </div>
@@ -726,6 +772,7 @@
                 success: 'წარმატება',
                 warning: 'ყურადღება',
                 error: 'შეცდომა',
+                loading: 'მიმდინარეობს...',
             };
             window.dispatchEvent(new CustomEvent('vopi-alert', {
                 detail: {
@@ -915,6 +962,12 @@
                     return;
                 }
 
+                if (checkbox.checked) {
+                    vopiNotify('მიმდინარეობს მაღვიძარას ჩართვა...', 'loading', 'მაღვიძარა');
+                } else {
+                    vopiNotify('მიმდინარეობს მაღვიძარას გათიშვა...', 'loading', 'მაღვიძარა');
+                }
+
                 const registration = await navigator.serviceWorker.ready.catch(err => {
                     throw new Error('Service Worker მზად არ არის: ' + err.message);
                 });
@@ -979,3 +1032,4 @@
         }
     </script>
 </div>
+```[cite: 4]
