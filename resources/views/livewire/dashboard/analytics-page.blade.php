@@ -1,12 +1,12 @@
 <div class="max-w-6xl mx-auto px-4 py-8 space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-        <div>
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="min-w-0">
             <p class="text-sm text-slate-500 dark:text-slate-400">პერსონალური სასწავლო ანალიტიკა</p>
-            <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">AI შედეგების ანალიზი და რჩევები</h1>
+            <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white break-words">AI შედეგების ანალიზი და რჩევები</h1>
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
-            <a href="/dashboard" class="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-500 whitespace-nowrap">
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full md:w-auto shrink-0">
+            <a href="/dashboard" class="w-full sm:w-auto inline-flex items-center justify-center px-4 py-2.5 sm:py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-500 text-center">
                 ← კალენდარში დაბრუნება
             </a>
             <button type="button"
@@ -15,7 +15,7 @@
                     wire:loading.class="animate-pulse ring-2 ring-indigo-300 dark:ring-indigo-500/40"
                     wire:target="refreshReport"
                     @if($refreshedToday) disabled @endif
-                    class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 active:scale-[0.98] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 whitespace-nowrap">
+                    class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 active:scale-[0.98] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 text-center">
                 <svg wire:loading wire:target="refreshReport"
                      class="w-4 h-4 animate-spin text-white shrink-0"
                      xmlns="http://www.w3.org/2000/svg"
