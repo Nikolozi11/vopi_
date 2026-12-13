@@ -1,0 +1,27 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/** პაროლის აღდგენის ტოკენების ცხრილი. თუ უკვე არსებობს, არაფერს ცვლის. */
+return new class extends Migration
+{
+    public function up(): void
+    {
+        if (Schema::hasTable('password_reset_tokens')) {
+            return;
+        }
+
+        Schema::create('password_reset_tokens', function (Blueprint $table) {
+            $table->string('email')->primary();
+            $table->string('token');
+            $table->timestamp('created_at')->nullable();
+        });
+    }
+
+    public function down(): void
+    {
+        // განზრახ ცარიელია: ცხრილს სხვა ფუნქციებიც იყენებს
+    }
+};
