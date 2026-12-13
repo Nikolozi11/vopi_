@@ -39,7 +39,7 @@ class StudentDashboard extends Component
     public bool $isChatOpen = false;
     public string $aiMessage = '';
     public $photo = null;
-    public string $photoThumb = '';   // მინიატურა (data URI), ბრაუზერში მზადდება
+    public string $photoThumb = '';
     public bool $pushEnabled = false;
 
     /** @var array<int, array{sender: string, text: string}> */
@@ -187,7 +187,7 @@ class StudentDashboard extends Component
         if (! $this->ignoreConflicts) {
             $this->conflictWarnings = $schedule->conflicts(Auth::user(), $start, $end, $this->type, $this->editingId, false);
             if ($this->conflictWarnings) {
-                return; // მომხმარებელმა უნდა დაადასტუროს
+                return;
             }
         }
 
@@ -200,7 +200,6 @@ class StudentDashboard extends Component
         ];
 
         if ($this->editingId) {
-            // დროის შეცვლისას მაღვიძარა თავიდან გაიგზავნოს
             $data += ['notified_at' => null, 'start_notified_at' => null, 'notify_count' => 0];
             Task::where('user_id', Auth::id())->findOrFail($this->editingId)->update($data);
         } else {
@@ -279,7 +278,6 @@ class StudentDashboard extends Component
         Usage::log('push_on');
     }
 
-    /** დიაგნოსტიკა: მაშინვე აგზავნის სატესტო შეტყობინებას და აბრუნებს შედეგს */
     public function sendTestPush(): void
     {
         $subs = DB::table('push_subscriptions')->where('user_id', Auth::id())->get();
@@ -314,7 +312,6 @@ class StudentDashboard extends Component
                 foreach ($subs as $s) {
                     $bad = fn ($v, $len) => ! $v || strlen((string) base64_decode(strtr($v, '-_', '+/'))) !== $len;
                     if ($bad($s->public_key, 65) || $bad($s->auth_token, 16)) {
-                        // ცუდი/ძველი გამოწერა: ვშლით, რომ ტესტი არ გაფუჭდეს
                         DB::table('push_subscriptions')->where('id', $s->id ?? 0)->orWhere('endpoint', $s->endpoint)->delete();
                         $errors[] = 'ერთ მოწყობილობას გამოწერის გასაღებები არასწორი ჰქონდა და წაიშალა. გამორთე და ხელახლა ჩართე გადამრთველი ამ მოწყობილობაზე';
                         continue;
@@ -397,7 +394,6 @@ class StudentDashboard extends Component
             return;
         }
 
-        // ფოტოსთვის ტექსტი სავალდებულოა API-სთვის
         $history = $this->chatHistory;
         if ($hasPhoto) {
             $history[array_key_last($history)]['text'] = $text !== ''
@@ -431,7 +427,6 @@ class StudentDashboard extends Component
         return strlen($uri) <= 80000 && preg_match('#^data:image/jpeg;base64,[A-Za-z0-9+/=]+$#', $uri) ? $uri : null;
     }
 
-    /** პატარა JPEG მინიატურა ჩატისთვის (GD-ზე, თუ ბრაუზერისა არ არის) (ორიგინალი სერვერზე არ რჩება) */
     private function makeThumbnail(string $path, int $max = 240): ?string
     {
         if (! function_exists('imagecreatefromstring')) {
@@ -467,7 +462,6 @@ class StudentDashboard extends Component
         return $c->isSameDay($day) ? $c->hour * 60 + $c->minute : 1440;
     }
 
-    /** გადაფარვების გასწორება: თითო დავალებას ეძლევა "ზოლი" (lane) და ზოლების რაოდენობა */
     private function layoutLanes(array $items): array
     {
         usort($items, fn ($a, $b) => $a['sm'] <=> $b['sm']);
@@ -633,8 +627,34 @@ class StudentDashboard extends Component
         $todayTasks = Task::where('user_id', $user->id)
             ->whereBetween('start_time', [now()->startOfDay(), now()->endOfDay()])->get();
 
-        $next = Task::where('user_id', $user->id)->where('is_completed', false)
-            ->where('end_time', '>=', now())->orderBy('start_time')->first();
+        $shortMonths = ['იან','თებ','მარ','აპრ','მაი','ივნ','ივლ','აგვ','სექ','ოქტ','ნოე','დეკ'];
+
+        $upcomingTasks = Task::where('user_id', $user->id)
+            ->where('is_completed', false)
+            ->where('end_time', '>=', now())
+            ->orderBy('start_time')
+            ->limit(25)
+            ->get()
+            ->map(fn ($t) => [
+                'id' => $t->id,
+                'title' => $t->title,
+                'description' => $t->description,
+                'type' => $t->type,
+                'kind' => match ($t->type) {
+                    'tutor' => 'tutor',
+                    'activity' => 'activity',
+                    'break' => 'break',
+                    default => 'task',
+                },
+                'start' => $t->start_time->toIso8601String(),
+                'end' => $t->end_time->toIso8601String(),
+                'timeLabel' => ($t->start_time->isToday()
+                        ? 'დღეს '
+                        : ($t->start_time->isTomorrow()
+                            ? 'ხვალ '
+                            : $t->start_time->day . ' ' . $shortMonths[$t->start_time->month - 1] . ' '))
+                    . $t->start_time->format('H:i') . '–' . $t->end_time->format('H:i'),
+            ])->values();
 
         $nh = now()->hour + 1;
         $defaultTime = $nh >= 6 && $nh <= 21 ? sprintf('%02d:00', $nh) : '16:00';
@@ -663,7 +683,7 @@ class StudentDashboard extends Component
             'month' => $month,
             'week' => $week,
             'day' => $day,
-            'next' => $next,
+            'upcomingTasks' => $upcomingTasks,
             'todayTotal' => $todayTasks->count(),
             'todayDone' => $todayTasks->where('is_completed', true)->count(),
             'profile' => $profile,

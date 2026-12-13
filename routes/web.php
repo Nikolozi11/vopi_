@@ -16,6 +16,12 @@ use App\Http\Middleware\CheckRole;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\TrackActivity;
 use App\Livewire\Admin\Analytics;
+use App\Livewire\Dashboard\AnalyticsPage;
+
+Route::middleware(['auth'])->group(function () {
+    Route::get('/analytics', AnalyticsPage::class)->name('analytics');
+});
+
 
 Route::middleware('guest')->group(function () {
     Route::get('/', Login::class)->name('login');

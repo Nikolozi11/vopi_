@@ -21,9 +21,9 @@
         'bell' => '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
         'clock' => '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
         'user' => '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+        'spark' => '<path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/>',
     ];
 
-    // სათაური ხედის მიხედვით
     if ($view === 'month') {
         $title = $months[$cur->month - 1] . ' ' . $cur->year;
     } elseif ($view === 'week') {
@@ -35,7 +35,7 @@
         $title = $cur->day . ' ' . $months[$cur->month - 1];
     }
     $pct = $todayTotal > 0 ? round($todayDone / $todayTotal * 100) : 0;
-    $hh = 3.6; // საათის სიმაღლე (rem)
+    $hh = 3.6;
 @endphp
 
 <div class="pd"
@@ -103,8 +103,25 @@
         .pd-tools { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
         .pd-ibtn { width: 2.5rem; height: 2.5rem; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); transition: background-color .15s, border-color .15s; }
         .pd-ibtn:hover { border-color: var(--brand); }
-        .pd-pill { height: 2.5rem; padding: 0 1rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; font-size: .85rem; color: var(--ink); }
+        .pd-pill { height: 2.5rem; padding: 0 1rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; font-size: .85rem; color: var(--ink); transition: all .15s ease; }
         .pd-pill:hover { border-color: var(--brand); }
+
+        /* უფრო გამოსაჩენი AI ანალიტიკის ღილაკი */
+        .pd-pill-link {
+            display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+            text-decoration: none; font-weight: 700;
+            color: #fff;
+            background: linear-gradient(135deg, var(--brand) 0%, #7C3AED 100%);
+            border: 1px solid transparent;
+            box-shadow: 0 8px 20px -6px rgba(91, 77, 240, .55);
+        }
+        .pd-pill-link:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 12px 24px -6px rgba(91, 77, 240, .7);
+            filter: brightness(1.05);
+        }
+        .pd-pill-link:active { transform: scale(.98); }
+
         .pd-seg { display: inline-flex; padding: 3px; border-radius: 14px; background: var(--surface2); }
         .pd-seg button { height: 2.1rem; padding: 0 .95rem; border-radius: 11px; font-size: .85rem; font-weight: 600; color: var(--muted); transition: background-color .15s, color .15s; }
         .pd-seg button.on { background: var(--surface); color: var(--brand); box-shadow: 0 1px 4px rgba(20,23,43,.12); }
@@ -114,6 +131,7 @@
             .pd-tools { width: 100%; display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; gap: .5rem; }
             .pd-tools .pd-ibtn, .pd-tools .pd-pill { height: 2.75rem; width: auto; }
             .pd-tools .pd-pill { width: 100%; }
+            .pd-tools .pd-pill-link { grid-column: 1 / -1; order: 3; height: 2.85rem; }
             .pd-tools .pd-seg { grid-column: 1 / -1; order: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
             .pd-tools .pd-seg button { height: 2.5rem; padding: 0; font-size: .9rem; }
             .pd-title { font-size: 1.7rem; }
@@ -212,13 +230,26 @@
         .pd-next small { color: var(--muted); font-size: .78rem; }
         .pd-row { display: flex; justify-content: space-between; gap: 1rem; font-size: .85rem; padding: .3rem 0; }
         .pd-row span { color: var(--muted); }
-        .pd-link { color: var(--brand); font-weight: 600; font-size: .82rem; }
+        .pd-link { color: var(--brand); font-weight: 600; font-size: .82rem; text-decoration: none; }
         .pd-link:hover { text-decoration: underline; }
         .pd-switch { -webkit-appearance: none; appearance: none; width: 2.9rem; height: 1.6rem; border-radius: 999px; background: rgba(148,163,184,.45); position: relative; flex-shrink: 0; transition: background-color .2s; }
         .pd-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 1.2rem; height: 1.2rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .2s; }
         .pd-switch:checked { background: var(--brand); }
         .pd-switch:checked::after { transform: translateX(1.3rem); }
-        .pd-switch:focus-visible, .pd-ibtn:focus-visible, .pd-pill:focus-visible, .pd-cell:focus-visible, .pd-slot:focus-visible, .pd-ev:focus-visible, .pd-wrow:focus-visible, .pd-seg button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+        .pd-switch:focus-visible, .pd-ibtn:focus-visible, .pd-pill:focus-visible, .pd-cell:focus-visible, .pd-slot:focus-visible, .pd-ev:focus-visible, .pd-wrow:focus-visible, .pd-seg button:focus-visible, .pd-titem:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+        /* ---------- დავალებების სია ლაივ პროგრეს-ბარებით ---------- */
+        .pd-tasklist { display: flex; flex-direction: column; gap: .65rem; max-height: 22rem; overflow-y: auto; padding-right: 2px; }
+        .pd-titem { display: flex; flex-direction: column; gap: .45rem; padding: .7rem .75rem; border-radius: 14px; border-left: 4px solid var(--k); background: var(--ks); width: 100%; text-align: left; transition: transform .12s, filter .12s; }
+        .pd-titem:hover { transform: translateY(-1px); filter: brightness(1.03); }
+        .pd-titem-top { display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; }
+        .pd-titem-top b { font-size: .88rem; line-height: 1.25; color: var(--ink); overflow-wrap: anywhere; }
+        .pd-titem-top small { font-size: .74rem; color: var(--muted); white-space: nowrap; flex-shrink: 0; }
+        .pd-titem-meta { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: .74rem; font-weight: 600; }
+        .pd-tbar { height: 6px; border-radius: 999px; background: rgba(128,136,168,.22); overflow: hidden; }
+        .pd-tbar i { display: block; height: 100%; border-radius: 999px; transition: width .6s linear, background-color .3s ease; }
+        .pd-badge-live { display: inline-flex; align-items: center; gap: 4px; font-size: .68rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(31,169,113,.16); color: var(--ok); }
+        .pd-badge-live::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pd-pulse 1.2s infinite; }
 
         /* ---------- ფანჯარა (sheet) ---------- */
         .pd-overlay { position: fixed; inset: 0; z-index: 9990; background: rgba(8,10,24,.55); display: flex; align-items: flex-end; justify-content: center; }
@@ -358,6 +389,10 @@
                 <button type="button" wire:click="step(-1)" class="pd-ibtn" aria-label="წინა">{!! $ic($I['left']) !!}</button>
                 <button type="button" wire:click="goToday" class="pd-pill">დღეს</button>
                 <button type="button" wire:click="step(1)" class="pd-ibtn" aria-label="შემდეგი">{!! $ic($I['right']) !!}</button>
+                <a href="{{ route('analytics') }}" class="pd-pill pd-pill-link">
+                    {!! $ic($I['spark'], 'pd-ic') !!}
+                    <span>AI ანალიტიკა</span>
+                </a>
             </div>
         </header>
 
@@ -497,25 +532,47 @@
                     <div class="pd-row" style="padding-top:0"><span>შესრულებულია</span><b>{{ $todayDone }} / {{ $todayTotal }}</b></div>
                     <div class="pd-progress" role="progressbar" aria-valuenow="{{ $pct }}" aria-valuemin="0" aria-valuemax="100"><i style="width: {{ $pct }}%"></i></div>
 
-                    <div class="pd-h" style="margin-top:1.1rem">შემდეგი</div>
-                    @if($next)
-                        <button type="button" wire:click="editTask({{ $next->id }})" class="pd-next k-{{ $kind[$next->type] ?? 'task' }}">
-                            <span>
-                                <b>{{ $next->title }}</b>
-                                <small>
-                                    @if($next->start_time->isToday())დღეს @elseif($next->start_time->isTomorrow())ხვალ @else{{ $next->start_time->day }} {{ mb_substr($months[$next->start_time->month - 1], 0, 3) }} @endif{{ $next->start_time->format('H:i') }}–{{ $next->end_time->format('H:i') }}
-                                </small>
-                            </span>
-                        </button>
-                    @else
-                        <p class="pd-hint">დაგეგმილი დავალება არ გაქვს.</p>
-                    @endif
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:1.1rem;margin-bottom:.7rem">
+                        <div class="pd-h" style="margin:0">ჩანიშნული დავალებები ({{ $upcomingTasks->count() }})</div>
+                    </div>
+
+                    <div id="vp-upcoming-data" data-tasks="{{ $upcomingTasks->toJson(JSON_UNESCAPED_UNICODE) }}" hidden></div>
+
+                    <div x-data="vopiTaskTimers()" x-init="init()" wire:ignore.self>
+                        <template x-if="items.length === 0">
+                            <p class="pd-hint">დაგეგმილი დავალება არ გაქვს.</p>
+                        </template>
+
+                        <div class="pd-tasklist" x-show="items.length > 0">
+                            <template x-for="t in items" :key="t.id">
+                                <button type="button" @click="$wire.editTask(t.id)" class="pd-titem" :class="'k-' + t.kind">
+                                    <div class="pd-titem-top">
+                                        <b x-text="t.title"></b>
+                                        <small x-text="t.timeLabel"></small>
+                                    </div>
+
+                                    <div class="pd-titem-meta">
+                                        <span x-show="t.live" class="pd-badge-live">მიმდინარეობს</span>
+                                        <span x-show="!t.live" style="color:var(--muted)">მოლოდინში</span>
+                                        <span :style="'color:' + t.color" x-text="t.statusText"></span>
+                                    </div>
+
+                                    <div class="pd-tbar">
+                                        <i :style="'width:' + t.pct + '%; background-color:' + t.color"></i>
+                                    </div>
+                                </button>
+                            </template>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="pd-card pd-pad">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.4rem">
                         <div class="pd-h" style="margin:0">ჩემი რეჟიმი</div>
-                        <a href="/profile" class="pd-link">შეცვლა</a>
+                        <div style="display:flex;gap:.75rem;align-items:center">
+                            <a href="{{ route('analytics') }}" class="pd-link">AI ანალიზი</a>
+                            <a href="/profile" class="pd-link">შეცვლა</a>
+                        </div>
                     </div>
                     <div class="pd-row"><span>მეცადინეობა დღეში</span><b>{{ $profile->avg_study_hours_per_day ?? 2 }} სთ</b></div>
                     <div class="pd-row"><span>ერთ საგანზე</span><b>{{ $profile->avg_minutes_per_subject ?? 45 }} წთ</b></div>
@@ -686,7 +743,7 @@
         </div>
     @endif
 
-    {{-- დიზაინის ალერტ-მოდალი (მყისიერი ანიმაციით) --}}
+    {{-- დიზაინის ალერტ-მოდალი --}}
     <div x-data="{
             open: false,
             closing: false,
@@ -739,7 +796,7 @@
         </template>
     </div>
 
-    {{-- მაღვიძარას მონაცემები და ფანჯარა (მუშაობს, სანამ აპი ან ჩანართი ღიაა) --}}
+    {{-- მაღვიძარას მონაცემები და ფანჯარა --}}
     <div id="vp-alarm-data" data-alarms="{{ $alarms->toJson(JSON_UNESCAPED_UNICODE) }}" hidden></div>
     <div x-data="vopiAlarm()" x-init="start()" wire:ignore.self>
         <template x-if="toast">
@@ -796,7 +853,77 @@
             });
         });
 
-        // ფოტოს დამცირება ბრაუზერში (სწრაფი ატვირთვა + მინიატურა, GD არ სჭირდება)
+        function vopiTaskTimers() {
+            const fmtDiff = (ms) => {
+                const sec = Math.max(0, Math.floor(ms / 1000));
+                const d = Math.floor(sec / 86400);
+                const h = Math.floor((sec % 86400) / 3600);
+                const m = Math.floor((sec % 3600) / 60);
+                const s = sec % 60;
+                if (d > 0) return `${d} დღე ${h} სთ`;
+                if (h > 0) return `${h} სთ ${m} წთ`;
+                if (m > 0) return `${m} წთ ${String(s).padStart(2, '0')} წმ`;
+                return `${s} წმ`;
+            };
+
+            return {
+                items: [],
+                init() {
+                    this.refresh();
+                    setInterval(() => this.refresh(), 1000);
+                    if (window.Livewire) {
+                        Livewire.hook('morph.updated', () => this.refresh());
+                    }
+                },
+                refresh() {
+                    const el = document.getElementById('vp-upcoming-data');
+                    if (!el) return;
+                    let raw = [];
+                    try { raw = JSON.parse(el.dataset.tasks || '[]'); } catch (e) {}
+                    const now = Date.now();
+
+                    this.items = raw
+                        .filter(t => new Date(t.end).getTime() > now)
+                        .map(t => {
+                            const s = new Date(t.start).getTime();
+                            const e = new Date(t.end).getTime();
+
+                            if (now >= s) {
+                                const total = Math.max(1, e - s);
+                                const elapsed = now - s;
+                                const pct = Math.min(100, Math.max(2, (elapsed / total) * 100));
+                                const remRatio = (e - now) / total;
+
+                                let color = '#1FA971';
+                                if (remRatio <= 0.15) color = '#D6336C';
+                                else if (remRatio <= 0.5) color = '#E58A00';
+
+                                return {
+                                    ...t,
+                                    live: true,
+                                    pct: pct.toFixed(1),
+                                    color,
+                                    statusText: 'დასრულებამდე: ' + fmtDiff(e - now),
+                                };
+                            } else {
+                                const left = s - now;
+                                const windowMs = 2 * 3600 * 1000;
+                                const pct = Math.min(100, Math.max(6, ((windowMs - Math.min(left, windowMs)) / windowMs) * 100));
+                                const color = left <= 15 * 60000 ? '#E58A00' : '#5B4DF0';
+
+                                return {
+                                    ...t,
+                                    live: false,
+                                    pct: pct.toFixed(1),
+                                    color,
+                                    statusText: 'დაწყებამდე: ' + fmtDiff(left),
+                                };
+                            }
+                        });
+                },
+            };
+        }
+
         async function resizeImage(file, max, quality) {
             let bmp;
             try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
@@ -1032,4 +1159,3 @@
         }
     </script>
 </div>
-```[cite: 4]
