@@ -47,6 +47,16 @@
         }
     </script>
 
+    <script type="application/ld+json">
+        {
+            "@context": "https://schema.org",
+            "@type": "WebSite",
+            "name": "Vopi Platform",
+            "alternateName": "Vopi",
+            "url": "https://vopi-36577.wasmer.app/"
+        }
+    </script>
+
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
