@@ -127,15 +127,29 @@
         .ad-role-pill { display:inline-block; padding:.14rem .52rem; border-radius:999px; font-size:.7rem; font-weight:700; white-space:nowrap; }
         .ad-role-pill.admin { background:rgba(214,51,108,.14); color:var(--bad); }
         .ad-role-pill.teacher { background:rgba(229,138,0,.15); color:var(--warn); }
+        .ad-role-pill.parent { background:rgba(31,169,113,.15); color:var(--good); }
         .ad-role-pill.student { background:var(--brand-soft); color:var(--brand); }
 
         .ad-modal-role-box {
             margin-top:.85rem; padding:.8rem .9rem; border-radius:14px;
             background:var(--surface2); border:1px solid var(--line);
+            display:flex; flex-direction:column; gap:.75rem;
+        }
+        .ad-modal-role-top {
             display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem;
         }
+        .ad-modal-danger-row {
+            display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem;
+            padding-top:.65rem; border-top:1px solid var(--line);
+        }
+        .ad-btn-danger {
+            height:2.05rem; padding:0 .8rem; border-radius:10px;
+            border:1px solid rgba(214,51,108,.35); background:rgba(214,51,108,.12);
+            color:var(--bad); font-size:.75rem; font-weight:700; white-space:nowrap;
+        }
+        .ad-btn-danger:hover { background:var(--bad); color:#fff; border-color:var(--bad); }
         .ad-role-seg {
-            display:inline-flex; align-items:center;
+            display:inline-flex; align-items:center; flex-wrap:wrap;
             padding:2px; border-radius:10px;
             background:var(--surface); border:1px solid var(--line);
         }
@@ -148,6 +162,7 @@
         .ad-role-btn.active { background:var(--brand); color:#fff; }
         .ad-role-btn.active.role-admin { background:var(--bad); color:#fff; }
         .ad-role-btn.active.role-teacher { background:var(--warn); color:#fff; }
+        .ad-role-btn.active.role-parent { background:var(--good); color:#fff; }
         .ad-role-btn.active.role-student { background:var(--brand); color:#fff; }
 
         .ad-notice { background:rgba(31,169,113,.14); color:var(--good); border:1px solid rgba(31,169,113,.25); border-radius:12px; padding:.6rem .8rem; font-size:.78rem; font-weight:600; margin-top:.65rem; }
@@ -219,7 +234,7 @@
         <div class="ad-grid ad-g2 ad-sec">
             <div class="ad-card">
                 <h2 class="ad-h">რომელ ფუნქციას იყენებენ ყველაზე ხშირად?</h2>
-                <p class="ad-explain">გაძლევს პასუხს, რის გამო იყენებენ საიტს: დავალებებისთვის, AI-სთვის თუ მაღვიძარასთვის ({{ $range }} დღე vs სულ).</p>
+                <p class="ad-explain">გაძლევს პასუხს, რის გამო იყენებენ საიტს: დავალებებისთვის, AI-სთვის, AI ანალიტიკისთვის თუ მაღვიძარასთვის ({{ $range }} დღე vs სულ).</p>
                 <div class="ad-scroll" style="margin-top:.7rem">
                     <table class="ad-table">
                         <thead>
@@ -238,8 +253,10 @@
                 </div>
                 <p class="ad-explain" style="margin-top:.75rem">
                     • მაღვიძარა/Push ჩართული აქვს მონაწილეთა <b>{{ $summary['pushPct'] }}%</b>-ს ·
+                    • AI ანალიტიკით ისარგებლა <b>{{ $summary['analyticsPct'] }}%</b>-მა ({{ $summary['analyticsUsersCount'] }}/{{ $summary['totalUsers'] }}) ·
+                    • სასწავლო დღეები მითითებული აქვს <b>{{ $summary['schoolDaysPct'] }}%</b>-ს ·
                     • AI დავალებების წილი ({{ $range }}დ): <b>{{ $summary['aiSharePct'] }}%</b> ({{ $summary['aiMessages'] }} AI შეტყობინება) ·
-                    • 4+ დღე აქტიური (ჩვევის ნიშანი): <b>{{ $summary['habitPct'] }}%</b>.
+                    • 4+ დღე აქტიური: <b>{{ $summary['habitPct'] }}%</b>.
                 </p>
             </div>
 
@@ -264,7 +281,11 @@
 
         <section class="ad-sec ad-card">
             <h2 class="ad-h">თითოეული მონაწილე რას აკეთებს</h2>
-            <p class="ad-explain">დააჭირე ადამიანს, რომ ნახო მისი ინფო, მოქმედებები და საჭიროების შემთხვევაში შეუცვალო როლი.</p>
+            <p class="ad-explain">დააჭირე ადამიანს, რომ ნახო მისი ინფო, მოქმედებები, შეუცვალო როლი ან წაშალო მომხმარებელი.</p>
+
+            @if (session()->has('role_status') && ! $inspected)
+                <div class="ad-notice">{{ session('role_status') }}</div>
+            @endif
 
             <div class="ad-filters" style="margin-top:.8rem">
                 <input type="search" class="ad-search" wire:model.live.debounce.250ms="search" placeholder="მოძებნე სახელით ან მეილით...">
@@ -340,22 +361,39 @@
                 </div>
 
                 <div class="ad-modal-role-box">
-                    <div style="display:flex;align-items:center;gap:.45rem;flex-wrap:wrap">
-                        <span class="ad-explain" style="margin:0">მიმდინარე როლი:</span>
-                        <span class="ad-role-pill {{ $inspectedRole }}">{{ $roleLabels[$inspectedRole] ?? $inspectedRole }}</span>
+                    <div class="ad-modal-role-top">
+                        <div style="display:flex;align-items:center;gap:.45rem;flex-wrap:wrap">
+                            <span class="ad-explain" style="margin:0">მიმდინარე როლი:</span>
+                            <span class="ad-role-pill {{ $inspectedRole }}">{{ $roleLabels[$inspectedRole] ?? $inspectedRole }}</span>
+                        </div>
+                        <div class="ad-role-seg" role="group" aria-label="როლის შეცვლა">
+                            @foreach($roleLabels as $roleKey => $roleTitle)
+                                <button
+                                    type="button"
+                                    wire:key="modal-role-{{ $inspected['user']->id }}-{{ $roleKey }}"
+                                    wire:click="updateRole({{ $inspected['user']->id }}, '{{ $roleKey }}')"
+                                    class="ad-role-btn role-{{ $roleKey }} {{ $inspectedRole === $roleKey ? 'active' : '' }}"
+                                >
+                                    {{ $roleTitle }}
+                                </button>
+                            @endforeach
+                        </div>
                     </div>
-                    <div class="ad-role-seg" role="group" aria-label="როლის შეცვლა">
-                        @foreach($roleLabels as $roleKey => $roleTitle)
+
+                    @if (! auth()->check() || auth()->id() !== $inspected['user']->id)
+                        <div class="ad-modal-danger-row">
+                            <span class="ad-explain" style="margin:0">ანგარიშისა და მისი დავალებების/რეპორტების სრული წაშლა:</span>
                             <button
                                 type="button"
-                                wire:key="modal-role-{{ $inspected['user']->id }}-{{ $roleKey }}"
-                                wire:click="updateRole({{ $inspected['user']->id }}, '{{ $roleKey }}')"
-                                class="ad-role-btn role-{{ $roleKey }} {{ $inspectedRole === $roleKey ? 'active' : '' }}"
+                                wire:key="modal-delete-{{ $inspected['user']->id }}"
+                                wire:click="deleteUser({{ $inspected['user']->id }})"
+                                wire:confirm="ნამდვილად წავშალოთ მომხმარებელი „{{ $inspected['user']->name }}“ და მისი ყველა მონაცემი?"
+                                class="ad-btn-danger"
                             >
-                                {{ $roleTitle }}
+                                მომხმარებლის წაშლა
                             </button>
-                        @endforeach
-                    </div>
+                        </div>
+                    @endif
                 </div>
 
                 @if (session()->has('role_status'))
