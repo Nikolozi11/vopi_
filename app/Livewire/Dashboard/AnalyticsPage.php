@@ -3,101 +3,170 @@
 namespace App\Livewire\Dashboard;
 
 use App\Models\AiAnalyticsReport;
-use App\Models\StudentProfile;
 use App\Services\AiAnalyticsService;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use Livewire\Component;
 
 class AnalyticsPage extends Component
 {
     public array $stats = [];
     public array $report = [];
-    public bool $generating = false;
+    public ?string $reportDate = null;
     public bool $refreshedToday = false;
     public string $limitMessage = '';
 
-    public function mount(AiAnalyticsService $aiAnalytics): void
+    public function mount(AiAnalyticsService $analytics): void
     {
-        $user = Auth::user();
-        $profile = StudentProfile::where('user_id', $user->id)->first();
-        $firstName = explode(' ', trim($user->name))[0] ?? 'მოსწავლე';
-        $today = now()->toDateString();
-
-        $this->stats = $aiAnalytics->gatherStats($user->id, $profile);
-
-        $record = AiAnalyticsReport::where('user_id', $user->id)
-            ->whereDate('report_date', $today)
-            ->first();
-
-        if ($record && is_array($record->report) && ! empty($record->report['overview'])) {
-            $this->report = $record->report;
-            $this->refreshedToday = (bool) $record->refreshed_today;
-
-            if ($this->refreshedToday) {
-                $this->limitMessage = 'დღევანდელი AI ანალიზის განახლების ლიმიტი უკვე გამოყენებულია (დღეში 1-ხელ).';
-            }
-
+        $user = auth()->user();
+        if (! $user) {
             return;
         }
 
-        $generated = $aiAnalytics->generateAiReport($firstName, $this->stats);
-        $this->report = $generated;
-        $this->refreshedToday = false;
+        $today = now()->toDateString();
+        $this->stats = $analytics->gatherSystemWideAnalytics();
 
-        AiAnalyticsReport::updateOrCreate(
-            ['user_id' => $user->id, 'report_date' => $today],
-            [
-                'report' => $generated,
-                'refreshed_today' => false,
-            ]
-        );
+        if (! Schema::hasTable('ai_analytics_reports')) {
+            $this->report = $analytics->buildFallbackReport($this->stats);
+            return;
+        }
+
+        $latest = AiAnalyticsReport::where('user_id', $user->id)
+            ->orderByDesc('report_date')
+            ->first();
+
+        if ($latest) {
+            $this->report = $this->normalizeReport($latest->report, $this->stats, $analytics);
+            $this->reportDate = $latest->report_date ? (string) $latest->report_date : null;
+
+            if ($this->reportDate === $today && (bool) ($latest->refreshed_today ?? false)) {
+                $this->refreshedToday = true;
+            }
+        } else {
+            $this->report = $analytics->buildFallbackReport($this->stats);
+        }
     }
 
-    public function refreshReport(AiAnalyticsService $aiAnalytics): void
+    public function refreshReport(AiAnalyticsService $analytics): void
     {
-        $user = Auth::user();
-        $today = now()->toDateString();
-
-        $record = AiAnalyticsReport::where('user_id', $user->id)
-            ->whereDate('report_date', $today)
-            ->first();
-
-        if ($record && $record->refreshed_today) {
-            $this->refreshedToday = true;
-            $this->limitMessage = 'დღევანდელი AI ანალიზის განახლების ლიმიტი უკვე გამოყენებულია (დღეში 1-ხელ).';
-
+        $user = auth()->user();
+        if (! $user) {
             return;
         }
 
-        $this->generating = true;
-        $this->limitMessage = '';
+        $today = now()->toDateString();
+        $this->stats = $analytics->gatherSystemWideAnalytics();
 
-        $profile = StudentProfile::where('user_id', $user->id)->first();
-        $firstName = explode(' ', trim($user->name))[0] ?? 'მოსწავლე';
+        if (! Schema::hasTable('ai_analytics_reports')) {
+            $this->limitMessage = 'ანალიტიკის ცხრილი ჯერ არ არის შექმნილი.';
+            return;
+        }
 
-        $this->stats = $aiAnalytics->gatherStats($user->id, $profile);
-        $newReport = $aiAnalytics->generateAiReport($firstName, $this->stats);
-        $this->report = $newReport;
+        $existingToday = AiAnalyticsReport::where('user_id', $user->id)
+            ->where('report_date', $today)
+            ->first();
 
-        $isAi = ($newReport['source'] ?? 'local') === 'ai';
+        if ($existingToday && (bool) ($existingToday->refreshed_today ?? false)) {
+            $this->refreshedToday = true;
+            $this->limitMessage = 'დღეს უკვე განაახლე AI შეფასება (1/1). ხვალ კვლავ შეძლებ განახლებას.';
+            return;
+        }
+
+        $raw = $analytics->generateAiReport($this->stats);
+        $generated = $this->normalizeReport($raw, $this->stats, $analytics);
 
         AiAnalyticsReport::updateOrCreate(
             ['user_id' => $user->id, 'report_date' => $today],
             [
-                'report' => $newReport,
-                'refreshed_today' => $isAi ? true : (bool) ($record?->refreshed_today ?? false),
+                'report' => json_encode($generated, JSON_UNESCAPED_UNICODE),
+                'refreshed_today' => true,
             ]
         );
 
-        if ($isAi) {
-            $this->refreshedToday = true;
-            $this->limitMessage = 'დღევანდელი AI განახლება გამოყენებულია — ხელახლა ხვალ შეძლებ.';
-        } else {
-            $this->refreshedToday = (bool) ($record?->refreshed_today ?? false);
-            $this->limitMessage = 'AI ანალიზი დროებით ვერ განახლდა, ამიტომ დღევანდელი ლიმიტი არ დაიხარჯა — სცადე მოგვიანებით.';
+        $this->report = $generated;
+        $this->reportDate = $today;
+        $this->refreshedToday = true;
+        $this->limitMessage = 'AI შეფასება და რჩევები განახლდა ყველა მომხმარებლის მონაცემებზე დაყრდნობით.';
+    }
+
+    private function isBrokenOrLegacy(string $text): bool
+    {
+        $trimmed = trim($text);
+        if ($trimmed === '' || mb_strlen($trimmed) < 20) {
+            return true;
         }
 
-        $this->generating = false;
+        if (str_contains($trimmed, '·') || preg_match('/\b\d+\s*(წთ|სთ)\b/u', $trimmed)) {
+            return true;
+        }
+
+        if (str_contains($trimmed, 'Vopi-ის სასწავლო სტატისტიკა')) {
+            return true;
+        }
+
+        return false;
+    }
+
+    private function normalizeReport(mixed $raw, array $stats, AiAnalyticsService $analytics): array
+    {
+        $data = $raw;
+        for ($i = 0; $i < 3; $i++) {
+            if (is_string($data)) {
+                $decoded = json_decode($data, true);
+                if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                    $data = $decoded;
+                } else {
+                    break;
+                }
+            }
+        }
+
+        $fallback = $analytics->buildFallbackReport($stats);
+
+        if (! is_array($data)) {
+            return $fallback;
+        }
+
+        $summary = is_string($data['summary'] ?? null) ? trim($data['summary']) : '';
+        if ($this->isBrokenOrLegacy($summary)) {
+            return $fallback;
+        }
+
+        $headline = is_string($data['headline'] ?? null) && ! $this->isBrokenOrLegacy($data['headline'])
+            ? trim($data['headline'])
+            : $fallback['headline'];
+
+        $defaultBadges = ['პრიორიტეტი', 'რიტმი', 'ფოკუსი'];
+        $tips = [];
+        if (isset($data['tips']) && is_array($data['tips'])) {
+            foreach ($data['tips'] as $idx => $item) {
+                if (is_array($item) && ! empty($item['text']) && ! $this->isBrokenOrLegacy((string) $item['text'])) {
+                    $tips[] = [
+                        'badge' => (string) ($item['badge'] ?? ($defaultBadges[$idx] ?? 'რჩევა')),
+                        'title' => (string) ($item['title'] ?? 'რჩევა #' . ($idx + 1)),
+                        'text' => trim((string) $item['text']),
+                    ];
+                } elseif (is_string($item) && ! $this->isBrokenOrLegacy($item)) {
+                    $tips[] = [
+                        'badge' => $defaultBadges[$idx] ?? 'რჩევა',
+                        'title' => 'რჩევა #' . ($idx + 1),
+                        'text' => trim($item),
+                    ];
+                }
+            }
+        }
+
+        if (empty($tips)) {
+            $tips = $fallback['tips'];
+        }
+
+        $sourceRaw = is_string($data['source'] ?? null) ? $data['source'] : 'local';
+
+        return [
+            'source' => in_array($sourceRaw, ['ai', 'local'], true) ? $sourceRaw : 'local',
+            'headline' => $headline,
+            'summary' => $summary,
+            'tips' => array_slice($tips, 0, 3),
+        ];
     }
 
     public function render()

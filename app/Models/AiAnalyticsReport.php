@@ -10,16 +10,15 @@ class AiAnalyticsReport extends Model
     protected $fillable = [
         'user_id',
         'report_date',
-        'report',
         'refreshed_today',
+        'report',
     ];
 
     protected function casts(): array
     {
         return [
-            'report_date' => 'date',
-            'report' => 'array',
             'refreshed_today' => 'boolean',
+            'report' => 'array',
         ];
     }
 

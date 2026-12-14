@@ -9,6 +9,9 @@
         'push_on' => 'ჩართო მაღვიძარა/შეტყობინება',
         'alarm_done' => 'მაღვიძარაზე თქვა „შევასრულე“',
         'alarm_notdone' => 'მაღვიძარაზე თქვა „ვერ შევასრულე“',
+        'plan_click_basic' => 'დააჭირა პაკეტს: Vopi Basic (5.90 ₾)',
+        'plan_click_plus' => 'დააჭირა პაკეტს: Vopi Plus (11.90 ₾)',
+        'plan_click_pro' => 'დააჭირა პაკეტს: Vopi Pro (17.90 ₾)',
     ];
     $ago = function ($d) {
         if (! $d) return '—';
@@ -84,6 +87,60 @@
         @media(min-width:960px) { .ad-g4 { grid-template-columns:repeat(4,minmax(0,1fr)); } }
         .ad-g2 { grid-template-columns:minmax(0,1fr); }
         @media(min-width:960px) { .ad-g2 { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+        .ad-plans-grid {
+            display:grid;
+            grid-template-columns:minmax(0,1fr);
+            gap:.75rem;
+            margin-top:.8rem;
+        }
+        @media(min-width:720px) {
+            .ad-plans-grid {
+                grid-template-columns:repeat(3,minmax(0,1fr));
+                gap:.9rem;
+            }
+        }
+        .ad-plan-box {
+            padding:.9rem 1rem;
+            border-radius:15px;
+            background:var(--surface2);
+            border:1px solid var(--line);
+            display:flex;
+            align-items:center;
+            justify-content:space-between;
+            gap:.75rem;
+        }
+        .ad-plan-box.featured {
+            background:var(--brand-soft);
+            border-color:var(--brand);
+        }
+        .ad-plan-name {
+            font-weight:700;
+            font-size:.9rem;
+            line-height:1.35;
+        }
+        .ad-plan-stat {
+            display:inline-flex;
+            align-items:baseline;
+            gap:.3rem;
+            white-space:nowrap;
+            flex-shrink:0;
+        }
+        .ad-plan-num {
+            font-family:'Noto Serif Georgian',Georgia,serif;
+            font-size:1.5rem;
+            font-weight:700;
+            line-height:1;
+            color:var(--brand);
+        }
+        .ad-plan-box.featured .ad-plan-num {
+            color:var(--good);
+        }
+        .ad-plan-lbl {
+            font-size:.78rem;
+            font-weight:600;
+            color:var(--muted);
+        }
 
         .ad-h { font-weight:700; font-size:1rem; margin-bottom:.25rem; }
         .ad-explain { color:var(--muted); font-size:.79rem; line-height:1.5; margin-top:.28rem; }
@@ -231,10 +288,38 @@
             </div>
         </div>
 
+        <section class="ad-sec ad-card">
+            <h2 class="ad-h">რომელი პაკეტი აარჩიეს (უნიკალური მომხმარებლები)</h2>
+            <p class="ad-explain">რამდენმა განსხვავებულმა მომხმარებელმა დააჭირა თითოეული პაკეტის არჩევის ღილაკს.</p>
+            <div class="ad-plans-grid">
+                <div class="ad-plan-box">
+                    <span class="ad-plan-name">Vopi Basic (5.90 ₾)</span>
+                    <span class="ad-plan-stat">
+                        <span class="ad-plan-num">{{ $summary['planBasicUsers'] ?? 0 }}</span>
+                        <span class="ad-plan-lbl">მომხმ.</span>
+                    </span>
+                </div>
+                <div class="ad-plan-box featured">
+                    <span class="ad-plan-name">Vopi Plus (11.90 ₾)</span>
+                    <span class="ad-plan-stat">
+                        <span class="ad-plan-num">{{ $summary['planPlusUsers'] ?? 0 }}</span>
+                        <span class="ad-plan-lbl">მომხმ.</span>
+                    </span>
+                </div>
+                <div class="ad-plan-box">
+                    <span class="ad-plan-name">Vopi Pro (17.90 ₾)</span>
+                    <span class="ad-plan-stat">
+                        <span class="ad-plan-num">{{ $summary['planProUsers'] ?? 0 }}</span>
+                        <span class="ad-plan-lbl">მომხმ.</span>
+                    </span>
+                </div>
+            </div>
+        </section>
+
         <div class="ad-grid ad-g2 ad-sec">
             <div class="ad-card">
                 <h2 class="ad-h">რომელ ფუნქციას იყენებენ ყველაზე ხშირად?</h2>
-                <p class="ad-explain">გაძლევს პასუხს, რის გამო იყენებენ საიტს: დავალებებისთვის, AI-სთვის, AI ანალიტიკისთვის თუ მაღვიძარასთვის ({{ $range }} დღე vs სულ).</p>
+                <p class="ad-explain">გაძლევს პასუხს, რის გამო იყენებენ საიტს: დავალებებისთვის, AI-სთვის, AI ანალიტიკისთვის, პაკეტებისთვის თუ მაღვიძარასთვის ({{ $range }} დღე vs სულ).</p>
                 <div class="ad-scroll" style="margin-top:.7rem">
                     <table class="ad-table">
                         <thead>

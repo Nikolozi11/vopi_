@@ -1,28 +1,25 @@
 <?php
 
+use App\Console\Commands\SendTaskAlarms;
+use App\Http\Controllers\PushSubscriptionController;
+use App\Http\Middleware\EnsureAdmin;
+use App\Http\Middleware\TrackActivity;
+use App\Livewire\Admin\Analytics;
 use App\Livewire\Auth\ForgotPassword;
 use App\Livewire\Auth\Login;
 use App\Livewire\Auth\Register;
 use App\Livewire\Auth\ResetPassword;
+use App\Livewire\Dashboard\AnalyticsPage;
+use App\Livewire\Dashboard\PricingPage;
 use App\Livewire\Dashboard\StudentDashboard;
 use App\Livewire\Profile\EditProfile;
-use App\Console\Commands\SendTaskAlarms;
-use App\Http\Controllers\PushSubscriptionController;
 use App\Models\Task;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
-use App\Http\Middleware\CheckRole;
-use App\Http\Middleware\EnsureAdmin;
-use App\Http\Middleware\TrackActivity;
-use App\Livewire\Admin\Analytics;
-use App\Livewire\Dashboard\AnalyticsPage;
 
-Route::middleware(['auth'])->group(function () {
-    Route::get('/analytics', AnalyticsPage::class)->name('analytics');
-});
-
-
+// მხოლოდ არაავტორიზებული მომხმარებლებისთვის (შესვლისას გადაამისამართებს /dashboard-ზე)
 Route::middleware('guest')->group(function () {
     Route::get('/', Login::class)->name('login');
     Route::get('/register', Register::class)->name('register');
@@ -32,22 +29,27 @@ Route::middleware('guest')->group(function () {
     Route::get('/reset-password/{token}', ResetPassword::class)->name('password.reset');
 });
 
+// ავტორიზაციის გარეშე აქ ვერავინ მოხვდება (გადაამისამართებს login-ზე)
+Route::middleware(['auth', TrackActivity::class])->group(function () {
+    Route::get('/dashboard', StudentDashboard::class)->name('dashboard');
+    Route::get('/profile', EditProfile::class)->name('profile');
+    Route::get('/analytics', AnalyticsPage::class)->name('analytics');
+    Route::get('/pricing', PricingPage::class)->name('pricing');
+    Route::post('/api/save-subscription', [PushSubscriptionController::class, 'store'])->name('push.subscribe');
+});
+
 Route::post('/logout', function () {
     Auth::logout();
     request()->session()->invalidate();
     request()->session()->regenerateToken();
+
     return redirect('/');
-})->name('logout');
+})->middleware('auth')->name('logout');
 
-Route::middleware(['auth', TrackActivity::class])->group(function () {
-    Route::get('/dashboard', StudentDashboard::class)->name('dashboard');
-    Route::get('/profile', EditProfile::class)->name('profile');
-});
-
-// ადმინის ანალიტიკა: მხოლოდ ADMIN_EMAILS-ში მითითებულ ელფოსტებს (ან role = admin)
-Route::get('/admin', Analytics::class)->middleware(['auth', EnsureAdmin::class])->name('admin');
-
-Route::post('/api/save-subscription', [PushSubscriptionController::class, 'store'])->middleware('auth');
+// ადმინის ანალიტიკა: მხოლოდ ავტორიზებული ადმინისტრატორებისთვის
+Route::get('/admin', Analytics::class)
+    ->middleware(['auth', EnsureAdmin::class])
+    ->name('admin');
 
 // მაღვიძარის გაჩერება შეტყობინებიდან (service worker-ი მოუხმობს; ტოკენით დაცულია)
 Route::get('/alarm/stop/{task}/{token}', function (int $task, string $token) {
@@ -73,7 +75,7 @@ Route::get('/cron/tick', function () {
         $now = now();
         $due = Task::where('is_completed', false)->where('end_time', '<=', $now)->where('end_time', '>=', $now->copy()->subMinutes(10))->count();
         $starting = Task::where('is_completed', false)->whereNull('start_notified_at')->where('start_time', '<=', $now)->where('start_time', '>=', $now->copy()->subMinutes(10))->count();
-        $subs = \Illuminate\Support\Facades\DB::table('push_subscriptions')->count();
+        $subs = DB::table('push_subscriptions')->count();
         $last = Task::orderByDesc('id')->first(['id', 'title', 'start_time', 'end_time', 'start_notified_at', 'notified_at', 'notify_count', 'is_completed']);
 
         return response()->json([

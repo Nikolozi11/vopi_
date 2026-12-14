@@ -2,154 +2,194 @@
 
 namespace App\Services;
 
-use App\Models\StudentProfile;
 use App\Models\Task;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class AiAnalyticsService
 {
-    public function gatherStats(int $userId, ?StudentProfile $profile): array
+    private const DAYS_SHORT = [
+        1 => 'ორშ', 2 => 'სამ', 3 => 'ოთხ', 4 => 'ხუთ',
+        5 => 'პარ', 6 => 'შაბ', 7 => 'კვი',
+    ];
+
+    private const DAYS_FULL = [
+        1 => 'ორშაბათი', 2 => 'სამშაბათი', 3 => 'ოთხშაბათი', 4 => 'ხუთშაბათი',
+        5 => 'პარასკევი', 6 => 'შაბათი', 7 => 'კვირა',
+    ];
+
+    public function gatherSystemWideAnalytics(): array
     {
         $now = Carbon::now();
-        $todayStart = $now->copy()->startOfDay();
-        $todayEnd = $now->copy()->endOfDay();
 
-        $dayTasks = Task::where('user_id', $userId)
-            ->whereBetween('start_time', [$todayStart, $todayEnd])
+        $tasks = Task::query()
+            ->select(['id', 'title', 'type', 'start_time', 'end_time', 'is_completed'])
+            ->orderBy('start_time')
             ->get();
 
-        $dayTotal = $dayTasks->count();
-        $dayDone = $dayTasks->where('is_completed', true)->count();
-        $dayPlannedMin = $dayTasks->sum(fn ($t) => max(0, $t->start_time->diffInMinutes($t->end_time, false)));
-        $dayDoneMin = $dayTasks->where('is_completed', true)
-            ->sum(fn ($t) => max(0, $t->start_time->diffInMinutes($t->end_time, false)));
+        $total = $tasks->count();
+        $completed = $tasks->where('is_completed', true)->count();
+        $overdue = $tasks->where('is_completed', false)
+            ->filter(fn ($t) => $t->end_time && Carbon::parse($t->end_time)->lt($now))
+            ->count();
+        $overallRate = $total > 0 ? (int) round(($completed / $total) * 100) : 0;
 
-        $weekStart = $now->copy()->subDays(6)->startOfDay();
-        $weekEnd = $now->copy()->endOfDay();
-        $prevWeekStart = $now->copy()->subDays(13)->startOfDay();
-        $prevWeekEnd = $now->copy()->subDays(7)->endOfDay();
+        $weekDays = [];
+        $activeDaysCount = 0;
+        for ($i = 6; $i >= 0; $i--) {
+            $d = $now->copy()->subDays($i);
+            $dayTasks = $tasks->filter(function ($t) use ($d) {
+                if (! $t->start_time) {
+                    return false;
+                }
+                return Carbon::parse($t->start_time)->isSameDay($d);
+            });
 
-        $weekTasks = Task::where('user_id', $userId)
-            ->whereBetween('start_time', [$weekStart, $weekEnd])
-            ->get();
+            $dTot = $dayTasks->count();
+            $dDone = $dayTasks->where('is_completed', true)->count();
+            $dRate = $dTot > 0 ? (int) round(($dDone / $dTot) * 100) : 0;
 
-        $prevWeekTasks = Task::where('user_id', $userId)
-            ->whereBetween('start_time', [$prevWeekStart, $prevWeekEnd])
-            ->get();
+            if ($dDone > 0) {
+                $activeDaysCount++;
+            }
 
-        $weekTotal = $weekTasks->count();
-        $weekDone = $weekTasks->where('is_completed', true)->count();
-        $weekRate = $weekTotal > 0 ? (int) round($weekDone / $weekTotal * 100) : 0;
-        $weekFocusMin = $weekTasks->where('is_completed', true)
-            ->sum(fn ($t) => max(0, $t->start_time->diffInMinutes($t->end_time, false)));
+            $status = 'empty';
+            if ($dTot > 0 && $dDone === $dTot) {
+                $status = 'full';
+            } elseif ($dDone > 0) {
+                $status = 'partial';
+            } elseif ($dTot > 0) {
+                $status = 'missed';
+            }
 
-        $prevWeekTotal = $prevWeekTasks->count();
-        $prevWeekDone = $prevWeekTasks->where('is_completed', true)->count();
-        $prevWeekRate = $prevWeekTotal > 0 ? (int) round($prevWeekDone / $prevWeekTotal * 100) : 0;
+            $weekDays[] = [
+                'day' => self::DAYS_SHORT[$d->dayOfWeekIso] ?? '',
+                'date' => $d->format('d.m'),
+                'is_today' => $i === 0,
+                'total' => $dTot,
+                'done' => $dDone,
+                'rate' => $dRate,
+                'status' => $status,
+            ];
+        }
 
-        $prevMonthDate = $now->copy()->subMonthNoOverflow();
-        $prevMonthStart = $prevMonthDate->copy()->startOfMonth();
-        $prevMonthEnd = $prevMonthDate->copy()->endOfMonth();
-
-        $monthTasks = Task::where('user_id', $userId)
-            ->whereBetween('start_time', [$prevMonthStart, $prevMonthEnd])
-            ->get();
-
-        $monthTotal = $monthTasks->count();
-        $monthDone = $monthTasks->where('is_completed', true)->count();
-        $monthStudyMin = $monthTasks->where('is_completed', true)
-            ->sum(fn ($t) => max(0, $t->start_time->diffInMinutes($t->end_time, false)));
-
-        $subjects = $monthTasks->groupBy(fn ($t) => trim((string) $t->title) ?: 'უსათაურო')
-            ->map(function ($group, $title) {
-                $total = $group->count();
+        $subjects = $tasks
+            ->filter(fn ($t) => ($t->type ?? '') !== 'break')
+            ->groupBy(fn ($t) => trim((string) $t->title) ?: 'სხვა საქმე')
+            ->map(function ($group, $title) use ($now) {
+                $tot = $group->count();
                 $done = $group->where('is_completed', true)->count();
                 $missed = $group->where('is_completed', false)
-                    ->filter(fn ($t) => $t->end_time->lt(now()))
+                    ->filter(fn ($t) => $t->end_time && Carbon::parse($t->end_time)->lt($now))
                     ->count();
-                $plannedMin = $group->sum(fn ($t) => max(0, $t->start_time->diffInMinutes($t->end_time, false)));
-                $doneMin = $group->where('is_completed', true)
-                    ->sum(fn ($t) => max(0, $t->start_time->diffInMinutes($t->end_time, false)));
+                $rate = $tot > 0 ? (int) round(($done / $tot) * 100) : 0;
 
                 return [
                     'title' => $title,
-                    'total' => $total,
+                    'total' => $tot,
                     'done' => $done,
                     'missed' => $missed,
-                    'rate' => $total > 0 ? (int) round($done / $total * 100) : 0,
-                    'planned_min' => $plannedMin,
-                    'done_min' => $doneMin,
+                    'rate' => $rate,
+                    'level' => $rate >= 70 ? 'good' : ($rate >= 40 ? 'mid' : 'low'),
                 ];
             })
-            ->sortByDesc('missed')
+            ->sortByDesc('total')
             ->values()
+            ->take(6)
             ->all();
 
-        $monthsKa = [
-            1 => 'იანვარი', 2 => 'თებერვალი', 3 => 'მარტი', 4 => 'აპრილი',
-            5 => 'მაისი', 6 => 'ივნისი', 7 => 'ივლისი', 8 => 'აგვისტო',
-            9 => 'სექტემბერი', 10 => 'ოქტომბერი', 11 => 'ნოემბერი', 12 => 'დეკემბერი',
-        ];
+        $bestDay = collect(range(1, 7))
+            ->map(function ($dow) use ($tasks) {
+                $g = $tasks->filter(function ($t) use ($dow) {
+                    if (! $t->start_time) {
+                        return false;
+                    }
+                    return Carbon::parse($t->start_time)->dayOfWeekIso === $dow;
+                });
+                $tot = $g->count();
+                $done = $g->where('is_completed', true)->count();
+
+                return [
+                    'day' => self::DAYS_FULL[$dow],
+                    'total' => $tot,
+                    'done' => $done,
+                    'rate' => $tot > 0 ? (int) round(($done / $tot) * 100) : 0,
+                ];
+            })
+            ->filter(fn ($d) => $d['total'] > 0)
+            ->sortByDesc('rate')
+            ->first();
+
+        $tutorSubjects = Schema::hasTable('tutors')
+            ? DB::table('tutors')->pluck('subject')->filter()->countBy()->sortDesc()->keys()->take(6)->values()->all()
+            : [];
+
+        $activityNames = Schema::hasTable('extracurricular_activities')
+            ? DB::table('extracurricular_activities')->pluck('name')->filter()->countBy()->sortDesc()->keys()->take(6)->values()->all()
+            : [];
 
         return [
-            'profile' => [
-                'daily_target_min' => (int) (($profile->avg_study_hours_per_day ?? 2) * 60),
-                'subject_minutes' => (int) ($profile->avg_minutes_per_subject ?? 45),
+            'totals' => [
+                'all' => $total,
+                'completed' => $completed,
+                'overdue' => $overdue,
+                'rate' => $overallRate,
+                'active_days_7' => $activeDaysCount,
             ],
-            'day' => [
-                'rate' => $dayTotal > 0 ? (int) round($dayDone / $dayTotal * 100) : 0,
-                'done' => $dayDone,
-                'total' => $dayTotal,
-                'done_min' => $dayDoneMin,
-                'planned_min' => $dayPlannedMin,
-                'doneTime' => $this->formatMinutes($dayDoneMin),
-                'plannedTime' => $this->formatMinutes($dayPlannedMin),
-            ],
-            'week' => [
-                'rate' => $weekRate,
-                'delta' => $weekRate - $prevWeekRate,
-                'done' => $weekDone,
-                'total' => $weekTotal,
-                'focus_min' => $weekFocusMin,
-                'focusTime' => $this->formatMinutes($weekFocusMin),
-            ],
-            'prevMonth' => [
-                'label' => ($monthsKa[$prevMonthDate->month] ?? '') . ' ' . $prevMonthDate->year,
-                'rate' => $monthTotal > 0 ? (int) round($monthDone / $monthTotal * 100) : 0,
-                'done' => $monthDone,
-                'total' => $monthTotal,
-                'study_min' => $monthStudyMin,
-                'studyTime' => $this->formatMinutes($monthStudyMin),
-            ],
+            'week_days' => $weekDays,
             'subjects' => $subjects,
+            'best_day' => $bestDay,
+            'popular_tutor_subjects' => $tutorSubjects,
+            'popular_activities' => $activityNames,
         ];
     }
 
-    public function generateAiReport(string $firstName, array $stats): array
+    public function generateAiReport(?array $precomputedData = null): array
     {
+        $data = $precomputedData ?? $this->gatherSystemWideAnalytics();
+        if (empty($data)) {
+            return $this->buildFallbackReport([]);
+        }
+
         $apiKey = config('services.openrouter.key') ?? env('OPENROUTER_API_KEY');
         $model = config('services.openrouter.model') ?? env('OPENROUTER_MODEL', 'openai/gpt-4o-mini');
 
         if (! empty($apiKey)) {
             try {
                 $systemPrompt = <<<'PROMPT'
-შენ ხარ მოსწავლის სასწავლო დროისა და პროდუქტიულობის ანალიტიკოსი.
-არ გამოიყენო მოტივაციური ფრაზები, ზოგადი ქება ან ზედმეტი ემოციური ტექსტი.
-დაეყრდენი მხოლოდ მოწოდებულ სტატისტიკას და დაწერე ზუსტი, ციფრებზე დაფუძნებული ანალიზი და ღრმა, პრაქტიკული რჩევები ქართულად.
-რჩევებში მიუთითე კონკრეტული ცვლილებები (დრო, ხანგრძლივობა, საგნების პრიორიტეტი, გამოტოვებების მიზეზები).
+შენ ხარ მოსწავლის პირადი სასწავლო და ორგანიზებულობის მრჩეველი Vopi-ში.
+შენი კონტექსტია მოსწავლის მიმდინარე შედეგები, დავალებების შესრულება, საგნების პროგრესი, კვირის დინამიკა და დატვირთვა.
+შენი ამოცანაა, ამ შედეგებიდან და მონაცემებიდან გამომდინარე შეაფასო რა მდგომარეობაა და მისცე მოსწავლეს ("შენ") პრაქტიკული რჩევები, თუ როგორ განავითაროს თავისი შედეგი და უკეთესად ორგანიზებული იყოს.
 
-უპასუხე მხოლოდ ვალიდური JSON-ით შემდეგი სტრუქტურით:
+მკაცრი წესები:
+- ელაპარაკე მხოლოდ მომხმარებელს ("შენ", "შენი") — არა როგორც ადმინს ან სისტემურ ზედამხედველს.
+- დაეყრდენი მხოლოდ მოწოდებულ შედეგებსა და მონაცემებს (დავალებების რაოდენობა, შესრულებული/ჩარჩენილი, საგნები, დღეების აქტივობა). არ გამოიგონო პირადი ფაქტები ან სახელები.
+- არ ახსენო „წუთები“ (მაგ. „5 წთ“, „45 წთ“) ან „სთ“.
+- გამოიყენე ბუნებრივი, მკაფიო, მეგობრული ქართული.
+
+დააბრუნე მხოლოდ ვალიდური JSON ზუსტად ამ სტრუქტურით:
 {
-  "overview": "მოკლე ფაქტობრივი შეჯამება დღის, კვირის და თვის მაჩვენებლების მიხედვით",
-  "day_analysis": "დღევანდელი შესრულებული/დაგეგმილი დავალებების და დროის დეტალური გარჩევა",
-  "week_analysis": "ბოლო 7 დღის პროცენტის, ცვლილების (delta) და ფოკუს-დროის ანალიზი",
-  "month_analysis": "წინა თვის საერთო შესრულების, სასწავლო დროის და ყველაზე პრობლემური საგნების გარჩევა",
+  "headline": "მოკლე სათაური შენი შედეგების კონტექსტზე (მაქს 8-10 სიტყვა)",
+  "summary": "2-3 წინადადება პირდაპირ შენს შედეგებზე დაყრდნობით — რა ჩანს შენს მონაცემებში და რა გაძლიერებს შედეგსა და ორგანიზებულობაში",
   "tips": [
-    "კონკრეტული რჩევა 1 ციფრებით და მოქმედებით",
-    "კონკრეტული რჩევა 2 ციფრებით და მოქმედებით",
-    "კონკრეტული რჩევა 3 ციფრებით და მოქმედებით"
+    {
+      "badge": "პრიორიტეტი",
+      "title": "მოკლე რჩევის სათაური 1",
+      "text": "კონკრეტული რჩევა ("შენ..."), როგორ შეარჩიო მთავარი საქმეები და მიხედო ყველაზე დაბალი შედეგის ან ჩარჩენილ საგნებს/დავალებებს"
+    },
+    {
+      "badge": "რიტმი",
+      "title": "მოკლე რჩევის სათაური 2",
+      "text": "კონკრეტული რჩევა ("შენ..."), როგორ ააწყო სტაბილური ყოველდღიური რიტმი შენი აქტიურობის მიხედვით"
+    },
+    {
+      "badge": "ორგანიზება",
+      "title": "მოკლე რჩევის სათაური 3",
+      "text": "კონკრეტული რჩევა ("შენ..."), როგორ გადაანაწილო დავალებები ისე, რომ არ გადაიტვირთოს და არ დაგროვდეს"
+    }
   ]
 }
 PROMPT;
@@ -157,13 +197,13 @@ PROMPT;
                 $response = Http::withHeaders([
                     'Authorization' => 'Bearer ' . $apiKey,
                     'HTTP-Referer' => config('app.url', 'http://localhost'),
-                    'X-Title' => 'Vopi Analytics',
+                    'X-Title' => 'Vopi Coach',
                 ])->timeout(25)->post('https://openrouter.ai/api/v1/chat/completions', [
                     'model' => $model,
                     'response_format' => ['type' => 'json_object'],
                     'messages' => [
                         ['role' => 'system', 'content' => $systemPrompt],
-                        ['role' => 'user', 'content' => json_encode(['student' => $firstName, 'stats' => $stats], JSON_UNESCAPED_UNICODE)],
+                        ['role' => 'user', 'content' => json_encode($data, JSON_UNESCAPED_UNICODE)],
                     ],
                 ]);
 
@@ -171,155 +211,73 @@ PROMPT;
                     $content = data_get($response->json(), 'choices.0.message.content', '');
                     $decoded = json_decode((string) $content, true);
 
-                    if (is_array($decoded) && ! empty($decoded['overview'])) {
-                        return [
-                            'source' => 'ai',
-                            'overview' => (string) $decoded['overview'],
-                            'day_analysis' => (string) ($decoded['day_analysis'] ?? ''),
-                            'week_analysis' => (string) ($decoded['week_analysis'] ?? ''),
-                            'month_analysis' => (string) ($decoded['month_analysis'] ?? ''),
-                            'tips' => array_values(array_filter(array_map('strval', (array) ($decoded['tips'] ?? [])))),
-                        ];
+                    if (is_array($decoded) && ! empty($decoded['summary']) && ! empty($decoded['tips'])) {
+                        $decoded['source'] = 'ai';
+                        return $decoded;
                     }
                 }
             } catch (\Throwable $e) {
-                Log::warning('AI analytics generation failed: ' . $e->getMessage());
+                Log::warning('AI analytics failed: ' . $e->getMessage());
             }
         }
 
-        return $this->buildAnalyticalFallback($stats);
+        return $this->buildFallbackReport($data);
     }
 
-    private function buildAnalyticalFallback(array $stats): array
+    public function buildFallbackReport(array $data): array
     {
-        $day = $stats['day'] ?? [];
-        $week = $stats['week'] ?? [];
-        $month = $stats['prevMonth'] ?? [];
-        $profile = $stats['profile'] ?? [];
-        $subjects = $stats['subjects'] ?? [];
+        $totals = $data['totals'] ?? ['all' => 0, 'completed' => 0, 'overdue' => 0, 'rate' => 0, 'active_days_7' => 0];
+        $subjects = collect($data['subjects'] ?? []);
+        $bestDay = $data['best_day'] ?? null;
 
-        $targetMin = (int) ($profile['daily_target_min'] ?? 120);
-        $subjMin = (int) ($profile['subject_minutes'] ?? 45);
+        $all = (int) ($totals['all'] ?? 0);
+        $done = (int) ($totals['completed'] ?? 0);
+        $overdue = (int) ($totals['overdue'] ?? 0);
+        $rate = (int) ($totals['rate'] ?? 0);
 
-        $worstSubject = $subjects[0] ?? null;
+        $weakest = $subjects->sortBy('rate')->first();
+        $strongest = $subjects->sortByDesc('rate')->first();
 
-        $overview = sprintf(
-            'დღეს შესრულებულია %d/%d დავალება (%d%%, %s დაგეგმილი %s-დან); ბოლო 7 დღის მაჩვენებელია %d%% (%s წინა 7 დღესთან), ხოლო წინა თვეს (%s) შესრულდა %d/%d (%d%%).',
-            $day['done'] ?? 0,
-            $day['total'] ?? 0,
-            $day['rate'] ?? 0,
-            $day['doneTime'] ?? '0 წთ',
-            $day['plannedTime'] ?? '0 წთ',
-            $week['rate'] ?? 0,
-            (($week['delta'] ?? 0) > 0 ? '+' : '') . ($week['delta'] ?? 0) . '%',
-            $month['label'] ?? 'წინა თვე',
-            $month['done'] ?? 0,
-            $month['total'] ?? 0,
-            $month['rate'] ?? 0
-        );
-
-        $dayGapMin = (int) ($day['planned_min'] ?? 0) - (int) ($day['done_min'] ?? 0);
-        $dayAnalysis = ($day['total'] ?? 0) === 0
-            ? 'დღევანდელ განრიგში დავალებები არ არის ჩანიშნული, რაც ნიშნავს, რომ დღის სასწავლო დრო ფიქსირებული სლოტების გარეშე მიდის ან გადავადებულია.'
-            : sprintf(
-                'დღეს დაგეგმილია %s (%d დავალება) და შესრულებულად ფიქსირდება %s (%d დავალება). შეუსრულებელი/დაუფიქსირებელი დაგეგმილი სხვაობა შეადგენს %s.',
-                $day['plannedTime'] ?? '0 წთ',
-                $day['total'] ?? 0,
-                $day['doneTime'] ?? '0 წთ',
-                $day['done'] ?? 0,
-                $this->formatMinutes(max(0, $dayGapMin))
-            );
-
-        $weekAnalysis = sprintf(
-            'ბოლო 7 დღეში დასრულდა %d დავალება %d-დან (%d%%), ჯამური შესრულებული ფოკუს-დროა %s. წინა 7-დღიან პერიოდთან შედარებით ცვლილებაა %s%.',
-            $week['done'] ?? 0,
-            $week['total'] ?? 0,
-            $week['rate'] ?? 0,
-            $week['focusTime'] ?? '0 წთ',
-            (($week['delta'] ?? 0) > 0 ? '+' : '') . ($week['delta'] ?? 0)
-        );
-
-        $monthAnalysis = $worstSubject
-            ? sprintf(
-                'წინა თვის ჯამური სასწავლო დროა %s (%d/%d შესრულებული). ყველაზე მეტი გამოტოვება ფიქსირდება მიმართულებაზე „%s“: %d გამოტოვებული, %d/%d შესრულებული (%d%%), დაგეგმილი %d წთ vs შესრულებული %d წთ.',
-                $month['studyTime'] ?? '0 წთ',
-                $month['done'] ?? 0,
-                $month['total'] ?? 0,
-                $worstSubject['title'],
-                $worstSubject['missed'],
-                $worstSubject['done'],
-                $worstSubject['total'],
-                $worstSubject['rate'],
-                $worstSubject['planned_min'],
-                $worstSubject['done_min']
-            )
-            : sprintf(
-                'წინა თვის ჯამური სასწავლო დროა %s (%d/%d შესრულებული დავალება). საგნების დეტალური სტატისტიკისთვის საჭიროა დავალებების სათაურების მიხედვით რეგულარული აღრიცხვა.',
-                $month['studyTime'] ?? '0 წთ',
-                $month['done'] ?? 0,
-                $month['total'] ?? 0
-            );
-
-        $tips = [];
-
-        if (($day['planned_min'] ?? 0) > $targetMin) {
-            $tips[] = sprintf(
-                'დღეს დაგეგმილი დრო (%s) აღემატება შენს დღიურ ნორმას (%s). გადაიტანე ნაკლებად გადაუდებელი დავალება სხვა დღეში ისე, რომ დღიური დატვირთვა %s-ს არ გადასცდეს.',
-                $day['plannedTime'] ?? '0 წთ',
-                $this->formatMinutes($targetMin),
-                $this->formatMinutes($targetMin)
-            );
+        if ($all === 0) {
+            $headline = 'დაიწყე შენი შედეგების აწყობა პირველი ნაბიჯებით';
+            $summary = 'შენს მონაცემებში ჯერ დავალებები არ ჩანს. ჩაწერე შენი დღევანდელი საქმეები და საგნები, რომ ნათლად დაინახო რა სრულდება და უკეთ გადაანაწილო დრო.';
+        } elseif ($rate >= 70) {
+            $headline = 'კარგი შედეგი გაქვს — გააძლიერე ტემპი და ორგანიზებულობა';
+            $summary = "შენი შესრულების მაჩვენებელი {$rate}%-ია ({$done}/{$all})" . ($strongest ? ", ყველაზე კარგად კი „{$strongest['title']}“ მიდის ({$strongest['rate']}%)" : '') . ". ეს შედეგი აჩვენებს, რომ სწორ გზაზე ხარ — ახლა მთავარია ეს ტემპი შეინარჩუნო და ის საქმეებიც ბოლომდე მიიყვანო, რომლებიც ჯერ დასრულებული არ არის.";
         } else {
-            $tips[] = sprintf(
-                'საგნის საშუალო ხანგრძლივობად გაქვს %d წთ. რთული დავალებები დაყავი %d–%d-წუთიან კონკრეტულ ბლოკებად და აღწერაში წინასწარ ჩაწერე ზუსტი გვერდი ან ამოცანის ნომერი.',
-                $subjMin,
-                max(20, (int) round($subjMin * 0.5)),
-                $subjMin
-            );
+            $headline = 'შედეგი გასაზრდელია — გაამარტივე დღის გეგმა და რიტმი';
+            $summary = "შენი მიმდინარე შესრულება {$rate}%-ია ({$done}/{$all})" . ($weakest ? ", ყველაზე მეტად კი „{$weakest['title']}“ ჩანს შეუსრულებელი ({$weakest['done']}/{$weakest['total']})" : '') . ". ეს მონაცემები მიუთითებს, რომ საქმეების დაგროვება ან ბევრი რამის ერთდროულად აღება გაფერხებს — უკეთესია დღეში 1-2 მთავარ მიზანზე ფოკუსირდე.";
         }
 
-        if ($worstSubject && $worstSubject['missed'] > 0) {
-            $tips[] = sprintf(
-                '„%s“ ყველაზე ხშირად რჩება შეუსრულებელი (%d გამოტოვება). ჩასვი ეს საგანი დღის იმ მონაკვეთში, როცა დაღლილობა ყველაზე დაბალია, და დავალების დასრულებისთანავე მონიშნე სტატუსი, რომ სტატისტიკა ზუსტი იყოს.',
-                $worstSubject['title'],
-                $worstSubject['missed']
-            );
-        } else {
-            $tips[] = 'დასრულებული დავალებების სტატუსი მონიშნე უშუალოდ სესიის დასრულებისთანავე და არა დღის ბოლოს — ეს აჩვენებს, რომელ საათებში გაქვს რეალურად ყველაზე მაღალი შესრულების ტემპი.';
-        }
-
-        if (($week['delta'] ?? 0) < 0) {
-            $tips[] = sprintf(
-                'ბოლო 7 დღეში შესრულების პროცენტი %d%%-ით შემცირდა. შეამცირე ერთ დღეში ჩანიშნული პარალელური დავალებების რაოდენობა და ჯერ დაასრულე მიმდინარე ბლოკი, სანამ ახალს დაამატებ.',
-                abs((int) $week['delta'])
-            );
-        } else {
-            $tips[] = 'შეინარჩუნე სტაბილური ინტერვალები დავალებებს შორის და წინასწარ განსაზღვრე შემდეგი სლოტის დაწყების დრო, რათა შესვენება არ გაიწელოს და დაგეგმილი საათები არ შეიკუმშოს.';
-        }
+        $tips = [
+            [
+                'badge' => 'პრიორიტეტი',
+                'title' => $weakest ? "პირველ რიგში მიხედე „{$weakest['title']}“-ს" : 'გამოყავი 1-2 მთავარი საქმე დღეში',
+                'text' => $weakest
+                    ? "„{$weakest['title']}“-ში ჯერ {$weakest['done']}/{$weakest['total']} შესრულდა. სჯობს ეს საქმე დღის იმ ნაწილში ჩასვა, როცა ყველაზე კარგად კონცენტრირდები, და არ გადადო."
+                    : 'ყოველდღე შეარჩიე 1-2 მთავარი საქმე და ჯერ ისინი დაასრულე, სანამ სხვა დავალებებზე გადახვალ.',
+            ],
+            [
+                'badge' => 'რიტმი',
+                'title' => $bestDay ? "გამოიყენე {$bestDay['day']} ყველაზე შედეგიანად" : 'შეინარჩუნე სტაბილური ყოველდღიური რიტმი',
+                'text' => $bestDay
+                    ? "შენს მონაცემებში {$bestDay['day']} ყველაზე მაღალი შესრულებით გამოირჩევა ({$bestDay['rate']}%). უფრო რთული ან მოცულობითი საქმეები ამ რიტმზე გადაანაწილე და ყოველდღე მცირე ნაბიჯები გადადგი."
+                    : 'სჯობს ყოველდღე მცირე ნაბიჯებით მიიწევდე წინ, ვიდრე რამდენიმე დღე ჩამორჩე და მერე ერთ დღეში სცადო ყველაფრის მოსწრება.',
+            ],
+            [
+                'badge' => 'ორგანიზება',
+                'title' => $overdue > 0 ? "მოაგვარე {$overdue} ვადაგადაცილებული დავალება" : 'დაყავი დიდი საქმეები მცირე ნაბიჯებად',
+                'text' => $overdue > 0
+                    ? "ამჟამად {$overdue} ვადაგადაცილებული საქმე გაქვს. გადახედე მათ: რაც აღარ გჭირდება წაშალე, დანარჩენს კი ახალი რეალური დრო მიუჩინე, რომ აღარ დაგიგროვდეს."
+                    : 'როცა დავალება დიდი ან რთული ჩანს, გაყავი პატარა ნაბიჯებად — ასე უფრო მარტივად დაიწყებ და დროსაც უკეთ მართავ.',
+            ],
+        ];
 
         return [
             'source' => 'local',
-            'overview' => $overview,
-            'day_analysis' => $dayAnalysis,
-            'week_analysis' => $weekAnalysis,
-            'month_analysis' => $monthAnalysis,
+            'headline' => $headline,
+            'summary' => $summary,
             'tips' => $tips,
         ];
-    }
-
-    private function formatMinutes(int $minutes): string
-    {
-        $minutes = max(0, $minutes);
-        $h = intdiv($minutes, 60);
-        $m = $minutes % 60;
-
-        if ($h > 0 && $m > 0) {
-            return "{$h} სთ {$m} წთ";
-        }
-        if ($h > 0) {
-            return "{$h} სთ";
-        }
-
-        return "{$m} წთ";
     }
 }

@@ -227,6 +227,13 @@ class Analytics extends Component
             ->filter(fn ($e) => ! $after || $e->at->gte($after))
             ->count();
 
+        $uniquePlanUsers = fn (string $type) => $events
+            ->where('type', $type)
+            ->pluck('user_id')
+            ->filter()
+            ->unique()
+            ->count();
+
         $repCount = fn (?Carbon $after = null, bool $onlyRefreshed = false) => $analyticsReports
             ->filter(fn ($r) => (! $after || $r->at->gte($after)) && (! $onlyRefreshed || $r->refreshed_today))
             ->count();
@@ -314,6 +321,9 @@ class Analytics extends Component
             'push_on' => 'მაღვიძარას / შეტყობინების ჩართვა',
             'alarm_done' => 'მაღვიძარაზე პასუხი: „შევასრულე“',
             'alarm_notdone' => 'მაღვიძარაზე პასუხი: „ვერ შევასრულე“',
+            'plan_click_basic' => 'პაკეტის არჩევა: Vopi Basic (5.90 ₾)',
+            'plan_click_plus' => 'პაკეტის არჩევა: Vopi Plus (11.90 ₾)',
+            'plan_click_pro' => 'პაკეტის არჩევა: Vopi Pro (17.90 ₾)',
         ];
         $features = [];
         foreach ($featureMap as $type => $label) {
@@ -446,6 +456,9 @@ class Analytics extends Component
                 'alarmDone' => $alarmDoneRange,
                 'alarmNotDone' => $alarmNotDoneRange,
                 'taskDoneEvents' => $taskDoneEventsRange,
+                'planBasicUsers' => $uniquePlanUsers('plan_click_basic'),
+                'planPlusUsers' => $uniquePlanUsers('plan_click_plus'),
+                'planProUsers' => $uniquePlanUsers('plan_click_pro'),
             ],
             'series' => $series,
             'features' => $features,
