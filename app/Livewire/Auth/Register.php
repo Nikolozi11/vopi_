@@ -3,8 +3,8 @@
 namespace App\Livewire\Auth;
 
 use App\Livewire\Concerns\ManagesProfileForm;
-use App\Models\User;
 use App\Models\StudentProfile;
+use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -42,21 +42,54 @@ class Register extends Component
 
     public function selectRole(string $selectedRole)
     {
-        $this->role = $selectedRole;
+        $this->role =$selectedRole;
+    }
+
+    protected function stepOneRules(): array
+    {
+        return [
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'role' => ['required', 'in:student,teacher,parent'],
+        ];
+    }
+
+    protected function messages(): array
+    {
+        return [
+            'name.required' => 'გთხოვთ, შეიყვანოთ სახელი და გვარი.',
+            'name.string' => 'სახელი და გვარი უნდა იყოს ტექსტური ფორმატის.',
+            'name.max' => 'სახელი და გვარი არ უნდა აღემატებოდეს 255 სიმბოლოს.',
+
+            'email.required' => 'გთხოვთ, შეიყვანოთ ელ-ფოსტა.',
+            'email.email' => 'გთხოვთ, შეიყვანოთ სწორი ელ-ფოსტის მისამართი.',
+            'email.max' => 'ელ-ფოსტა არ უნდა აღემატებოდეს 255 სიმბოლოს.',
+            'email.unique' => 'ეს ელ-ფოსტა უკვე გამოყენებულია.',
+
+            'password.required' => 'გთხოვთ, შეიყვანოთ პაროლი.',
+            'password.min' => 'პაროლი უნდა შედგებოდეს მინიმუმ 8 სიმბოლოსგან.',
+            'password.confirmed' => 'პაროლები ერთმანეთს არ ემთხვევა.',
+
+            'role.required' => 'გთხოვთ, აირჩიოთ როლი.',
+            'role.in' => 'არჩეული როლი არასწორია.',
+
+            'avg_study_hours_per_day.required' => 'გთხოვთ, მიუთითოთ სწავლის საშუალო დრო.',
+            'avg_study_hours_per_day.min' => 'სწავლის დრო უნდა იყოს მინიმუმ 1 საათი.',
+            'avg_study_hours_per_day.max' => 'სწავლის დრო არ უნდა აღემატებოდეს 12 საათს.',
+
+            'avg_minutes_per_subject.required' => 'გთხოვთ, მიუთითოთ დრო ერთ საგანზე.',
+            'avg_minutes_per_subject.min' => 'დრო ერთ საგანზე უნდა იყოს მინიმუმ 15 წუთი.',
+            'avg_minutes_per_subject.max' => 'დრო ერთ საგანზე არ უნდა აღემატებოდეს 180 წუთს.',
+        ];
     }
 
     public function nextStep()
     {
         if ($this->step === 1) {
-            $this->validate([
-                'name' => 'required|string|max:255',
-                'email' => 'required|string|email|max:255|unique:users',
-                'password' => 'required|string|min:8|confirmed',
-                'role' => 'required|in:student,teacher,parent',
-            ]);
+            $this->validate($this->stepOneRules());
 
-            if ($this->role === 'student') {
-                $this->step = 2;
+            if ($this->role === 'student') {$this->step = 2;
             } else {
                 return $this->register();
             }
@@ -70,34 +103,26 @@ class Register extends Component
 
     public function register()
     {
-        $this->validate([
-            'name' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email',
-            'password' => 'required|min:8|confirmed',
-            'role' => 'required|in:student,teacher,parent',
-        ]);
+        $this->validate($this->stepOneRules());
 
-        if ($this->role === 'student') {
-            $this->validateProfile();
+        if ($this->role === 'student') {$this->validateProfile();
         }
 
-        $user = DB::transaction(function () {
-            $user = User::create([
-                'name' => $this->name,
-                'email' => $this->email,
+        $user = DB::transaction(function () {$user = User::create([
+                'name' => trim($this->name),
+                'email' => trim($this->email),
                 'password' => Hash::make($this->password),
                 'role' => $this->role,
             ]);
 
             if ($this->role === 'student') {
-                $tutorRows = $this->tutorRows();
+                $tutorRows =$this->tutorRows();
 
                 StudentProfile::create([
                     'user_id' => $user->id,
                     'avg_study_hours_per_day' => $this->avg_study_hours_per_day,
                     'avg_minutes_per_subject' => $this->avg_minutes_per_subject,
-                    'has_tutor' => count($tutorRows) > 0,
-                    'school_start_time' => $this->school_start_time,
+                    'has_tutor' => count($tutorRows) > 0, 'school_start_time' =>$this->school_start_time,
                     'school_end_time' => $this->school_end_time,
                     'school_days' => array_map('intval', $this->school_days),
                 ]);

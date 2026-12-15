@@ -2,9 +2,9 @@
 
 namespace App\Livewire\Auth;
 
-use Livewire\Component;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
+use Livewire\Component;
 
 class Login extends Component
 {
@@ -12,16 +12,35 @@ class Login extends Component
     public string $password = '';
     public bool $remember = true;
 
+    protected function rules(): array
+    {
+        return [
+            'email' => ['required', 'string', 'email'],
+            'password' => ['required', 'string'],
+        ];
+    }
+
+    protected function messages(): array
+    {
+        return [
+            'email.required' => 'გთხოვთ, შეიყვანოთ ელ-ფოსტა.',
+            'email.email' => 'გთხოვთ, შეიყვანოთ სწორი ელ-ფოსტის მისამართი.',
+            'password.required' => 'გთხოვთ, შეიყვანოთ პაროლი.',
+        ];
+    }
+
     public function login()
     {
-        $this->validate([
-            'email' => 'required|email',
-            'password' => 'required',
-        ]);
+        $this->validate();
 
-        if (! Auth::attempt(['email' => $this->email, 'password' => $this->password], $this->remember)) {
+        $credentials = [
+            'email' => trim($this->email),
+            'password' => $this->password,
+        ];
+
+        if (! Auth::attempt($credentials, $this->remember)) {
             throw ValidationException::withMessages([
-                'email' => 'არასწორი ელ-ფოსტა ან პაროლი.',
+                'email' => 'ელ-ფოსტა ან პაროლი არასწორია.',
             ]);
         }
 

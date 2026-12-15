@@ -120,16 +120,53 @@
                         </div>
                     </div>
 
+                    {{-- ლამაზი ქართული ერორების ბლოკი სახელის და გვარის ველის ზემოთ --}}
+                    @if ($errors->any())
+                        <div class="vp-err flex items-start gap-3 rounded-2xl p-4 text-sm transition-colors border"
+                             :class="darkMode ? 'bg-rose-950/60 border-rose-500/30 text-rose-200' : 'bg-rose-50 border-rose-200 text-rose-800'">
+                            <svg class="w-5 h-5 shrink-0 mt-0.5 text-rose-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd" />
+                            </svg>
+                            <div class="space-y-1">
+                                @foreach ($errors->all() as $error)
+                                    <p class="font-medium leading-snug">{{ $error }}</p>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+
                     <div>
-                        <label class="block text-xs font-semibold mb-2 transition-colors" :class="darkMode ? 'text-slate-400' : 'text-slate-600'">სრული სახელი</label>
-                        <input type="text" wire:model="name" autocomplete="name" class="w-full px-4 py-3.5 border rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 transition" :class="darkMode ? 'bg-slate-950/60 border-slate-800 text-white placeholder-slate-600' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'" placeholder="ნიკოლოზ გასვიანი">
-                        @error('name') <span class="vp-err text-xs text-rose-500 mt-1">{{ $message }}</span> @enderror
+                        <label class="block text-xs font-semibold mb-2 transition-colors" :class="darkMode ? 'text-slate-400' : 'text-slate-600'">სახელი და გვარი</label>
+                        <input type="text"
+                               wire:model.blur="name"
+                               autocomplete="name"
+                               class="w-full px-4 py-3.5 border rounded-xl text-base focus:outline-none focus:ring-2 transition"
+                               :class="[
+                                   @error('name')
+                                       (darkMode ? 'border-rose-500/70 focus:ring-rose-500' : 'border-rose-400 focus:ring-rose-500')
+                                   @else
+                                       (darkMode ? 'border-slate-800 focus:ring-indigo-500' : 'border-slate-200 focus:ring-indigo-500')
+                                   @enderror,
+                                   darkMode ? 'bg-slate-950/60 text-white placeholder-slate-600' : 'bg-slate-50 text-slate-900 placeholder-slate-400'
+                               ]"
+                               placeholder="ნიკოლოზ გასვიანი">
                     </div>
 
                     <div>
                         <label class="block text-xs font-semibold mb-2 transition-colors" :class="darkMode ? 'text-slate-400' : 'text-slate-600'">ელ-ფოსტა</label>
-                        <input type="email" wire:model="email" autocomplete="email" class="w-full px-4 py-3.5 border rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 transition" :class="darkMode ? 'bg-slate-950/60 border-slate-800 text-white placeholder-slate-600' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'" placeholder="student@vopi.ge">
-                        @error('email') <span class="vp-err text-xs text-rose-500 mt-1">{{ $message }}</span> @enderror
+                        <input type="email"
+                               wire:model.blur="email"
+                               autocomplete="email"
+                               class="w-full px-4 py-3.5 border rounded-xl text-base focus:outline-none focus:ring-2 transition"
+                               :class="[
+                                   @error('email')
+                                       (darkMode ? 'border-rose-500/70 focus:ring-rose-500' : 'border-rose-400 focus:ring-rose-500')
+                                   @else
+                                       (darkMode ? 'border-slate-800 focus:ring-indigo-500' : 'border-slate-200 focus:ring-indigo-500')
+                                   @enderror,
+                                   darkMode ? 'bg-slate-950/60 text-white placeholder-slate-600' : 'bg-slate-50 text-slate-900 placeholder-slate-400'
+                               ]"
+                               placeholder="student@vopi.ge">
                     </div>
 
                     {{-- პაროლი + სიძლიერე --}}
@@ -146,17 +183,35 @@
                             <div>
                                 <label class="block text-xs font-semibold mb-2 transition-colors" :class="darkMode ? 'text-slate-400' : 'text-slate-600'">პაროლი</label>
                                 <div class="relative">
-                                    <input :type="show ? 'text' : 'password'" wire:model="password" x-model="pw" autocomplete="new-password" class="w-full px-4 py-3.5 border rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 transition pr-12" :class="darkMode ? 'bg-slate-950/60 border-slate-800 text-white placeholder-slate-600' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'" placeholder="••••••••">
+                                    <input :type="show ? 'text' : 'password'"
+                                           wire:model.blur="password"
+                                           x-model="pw"
+                                           autocomplete="new-password"
+                                           class="w-full px-4 py-3.5 border rounded-xl text-base focus:outline-none focus:ring-2 transition pr-12"
+                                           :class="[
+                                               @error('password')
+                                                   (darkMode ? 'border-rose-500/70 focus:ring-rose-500' : 'border-rose-400 focus:ring-rose-500')
+                                               @else
+                                                   (darkMode ? 'border-slate-800 focus:ring-indigo-500' : 'border-slate-200 focus:ring-indigo-500')
+                                               @enderror,
+                                               darkMode ? 'bg-slate-950/60 text-white placeholder-slate-600' : 'bg-slate-50 text-slate-900 placeholder-slate-400'
+                                           ]"
+                                           placeholder="••••••••">
                                     <button type="button" @click="show = !show" class="vp-eye absolute inset-y-0 right-0 px-4 flex items-center" :class="darkMode ? 'text-slate-400 hover:text-slate-200' : 'text-slate-400 hover:text-slate-700'" :aria-label="show ? 'პაროლის დამალვა' : 'პაროლის ჩვენება'">
-                                    <svg x-show="!show" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
-                                    <svg x-show="show" x-cloak class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.5 10.5 0 0 1 12 19c-6.5 0-10-7-10-7a18 18 0 0 1 4.06-5.06"/><path d="M9.9 4.24A9.6 9.6 0 0 1 12 4c6.5 0 10 7 10 7a18 18 0 0 1-2.16 3.19"/><path d="M1 1l22 22"/></svg>
-                                </button>
+                                        <svg x-show="!show" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                                        <svg x-show="show" x-cloak class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.5 10.5 0 0 1 12 19c-6.5 0-10-7-10-7a18 18 0 0 1 4.06-5.06"/><path d="M9.9 4.24A9.6 9.6 0 0 1 12 4c6.5 0 10 7 10 7a18 18 0 0 1-2.16 3.19"/><path d="M1 1l22 22"/></svg>
+                                    </button>
                                 </div>
-                                @error('password') <span class="vp-err text-xs text-rose-500 mt-1">{{ $message }}</span> @enderror
                             </div>
                             <div>
                                 <label class="block text-xs font-semibold mb-2 transition-colors" :class="darkMode ? 'text-slate-400' : 'text-slate-600'">გაიმეორეთ</label>
-                                <input :type="show ? 'text' : 'password'" wire:model="password_confirmation" x-model="pw2" autocomplete="new-password" class="w-full px-4 py-3.5 border rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 transition" :class="darkMode ? 'bg-slate-950/60 border-slate-800 text-white placeholder-slate-600' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'" placeholder="••••••••">
+                                <input :type="show ? 'text' : 'password'"
+                                       wire:model.blur="password_confirmation"
+                                       x-model="pw2"
+                                       autocomplete="new-password"
+                                       class="w-full px-4 py-3.5 border rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
+                                       :class="darkMode ? 'bg-slate-950/60 border-slate-800 text-white placeholder-slate-600' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'"
+                                       placeholder="••••••••">
                             </div>
                         </div>
 
@@ -197,16 +252,28 @@
                         <p class="text-xs sm:text-sm leading-relaxed">მიუთითე სკოლის, რეპეტიტორისა და წრეების დღეები და საათები, რათა AI-მ დღის გეგმა ზუსტად გათვალოს. ყველაფრის შეცვლა მერე პროფილიდან შეგიძლია.</p>
                     </div>
 
+                    @if ($errors->any())
+                        <div class="vp-err flex items-start gap-3 rounded-2xl p-4 text-sm transition-colors border"
+                             :class="darkMode ? 'bg-rose-950/60 border-rose-500/30 text-rose-200' : 'bg-rose-50 border-rose-200 text-rose-800'">
+                            <svg class="w-5 h-5 shrink-0 mt-0.5 text-rose-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd" />
+                            </svg>
+                            <div class="space-y-1">
+                                @foreach ($errors->all() as $error)
+                                    <p class="font-medium leading-snug">{{ $error }}</p>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-xs font-semibold mb-2" :class="darkMode ? 'text-slate-400' : 'text-slate-600'">საშუალო სწავლის დრო (სთ/დღე)</label>
                             <input type="number" wire:model="avg_study_hours_per_day" min="1" max="12" class="w-full px-4 py-3 border rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 transition" :class="darkMode ? 'bg-slate-950/60 border-slate-800 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'">
-                            @error('avg_study_hours_per_day') <span class="vp-err text-xs text-rose-500">{{ $message }}</span> @enderror
                         </div>
                         <div>
                             <label class="block text-xs font-semibold mb-2" :class="darkMode ? 'text-slate-400' : 'text-slate-600'">დრო 1 საგანზე (წუთი)</label>
                             <input type="number" wire:model="avg_minutes_per_subject" min="15" max="180" class="w-full px-4 py-3 border rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 transition" :class="darkMode ? 'bg-slate-950/60 border-slate-800 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'">
-                            @error('avg_minutes_per_subject') <span class="vp-err text-xs text-rose-500">{{ $message }}</span> @enderror
                         </div>
                     </div>
 
