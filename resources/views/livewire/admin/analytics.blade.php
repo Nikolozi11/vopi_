@@ -80,6 +80,78 @@
         .ad-card { background:var(--surface); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); padding:1rem; }
         @media(min-width:640px) { .ad-card { padding:1.15rem; } }
 
+        .ad-reg-banner {
+            display:grid;
+            grid-template-columns:minmax(0,1fr);
+            gap:1rem;
+            align-items:center;
+            border-left:5px solid var(--brand);
+        }
+        @media(min-width:860px) {
+            .ad-reg-banner {
+                grid-template-columns:minmax(0,1.1fr) minmax(0,1.9fr);
+                gap:1.5rem;
+                padding:1.25rem 1.4rem;
+            }
+        }
+        .ad-reg-kicker {
+            font-size:.82rem;
+            font-weight:700;
+            color:var(--muted);
+        }
+        .ad-reg-big {
+            font-family:'Noto Serif Georgian',Georgia,serif;
+            font-size:clamp(1.9rem,4.5vw,2.5rem);
+            font-weight:700;
+            line-height:1.08;
+            color:var(--brand);
+            margin-top:.2rem;
+            font-variant-numeric:tabular-nums;
+        }
+        .ad-reg-sub {
+            color:var(--muted);
+            font-size:.8rem;
+            margin-top:.25rem;
+            line-height:1.45;
+        }
+        .ad-reg-periods {
+            display:grid;
+            grid-template-columns:repeat(2,minmax(0,1fr));
+            gap:.65rem;
+        }
+        @media(min-width:640px) {
+            .ad-reg-periods {
+                grid-template-columns:repeat(4,minmax(0,1fr));
+                gap:.75rem;
+            }
+        }
+        .ad-reg-period {
+            background:var(--surface2);
+            border:1px solid var(--line);
+            border-radius:15px;
+            padding:.75rem .85rem;
+        }
+        .ad-reg-period.active-range {
+            background:var(--brand-soft);
+            border-color:var(--brand);
+        }
+        .ad-reg-period span {
+            display:block;
+            font-size:.74rem;
+            font-weight:600;
+            color:var(--muted);
+        }
+        .ad-reg-period b {
+            display:block;
+            font-family:'Noto Serif Georgian',Georgia,serif;
+            font-size:1.35rem;
+            font-weight:700;
+            line-height:1.15;
+            color:var(--good);
+            margin-top:.2rem;
+            font-variant-numeric:tabular-nums;
+        }
+
         .ad-grid { display:grid; gap:.85rem; }
         @media(min-width:640px) { .ad-grid { gap:1rem; } }
         .ad-g4 { grid-template-columns:minmax(0,1fr); }
@@ -262,6 +334,32 @@
             <p class="ad-explain" style="font-size:.86rem;color:var(--ink)">{{ $verdictText }}</p>
         </section>
 
+        <section class="ad-sec ad-card ad-reg-banner">
+            <div>
+                <div class="ad-reg-kicker">სულ დარეგისტრირებული მომხმარებელი</div>
+                <div class="ad-reg-big">{{ $summary['totalUsers'] }}</div>
+                <p class="ad-reg-sub">მთლიანი რეგისტრაციები <code>users</code> ცხრილში და ახალი რეგისტრაციები ზრდადობით (დღეს → 7დ → 14დ → 30დ).</p>
+            </div>
+            <div class="ad-reg-periods">
+                <div class="ad-reg-period">
+                    <span>დღეს</span>
+                    <b>+{{ $summary['signupsToday'] }}</b>
+                </div>
+                <div class="ad-reg-period {{ $range === 7 ? 'active-range' : '' }}">
+                    <span>7 დღე</span>
+                    <b>+{{ $summary['signups7d'] }}</b>
+                </div>
+                <div class="ad-reg-period {{ $range === 14 ? 'active-range' : '' }}">
+                    <span>14 დღე</span>
+                    <b>+{{ $range === 14 ? $summary['signupsRange'] : $summary['signups14d'] }}</b>
+                </div>
+                <div class="ad-reg-period {{ $range === 30 ? 'active-range' : '' }}">
+                    <span>30 დღე</span>
+                    <b>+{{ $summary['signups30d'] }}</b>
+                </div>
+            </div>
+        </section>
+
         <div class="ad-grid ad-g4 ad-sec">
             <div class="ad-card ad-kpi">
                 <span>რეალურად იყენებს</span>
@@ -347,8 +445,16 @@
 
             <div class="ad-card">
                 <h2 class="ad-h">აქტიური მომხმარებლები დღეების მიხედვით ({{ $range }} დღე)</h2>
-                <p class="ad-explain">არჩეულ {{ $range }} დღეში: <b>{{ $summary['activeRange'] }}</b> · დღეს: <b>{{ $summary['activeToday'] }}</b> · 7დ: <b>{{ $summary['active7d'] }}</b> · 30დ: <b>{{ $summary['active30d'] }}</b>.</p>
+                <p class="ad-explain">დღეს: <b>{{ $summary['activeToday'] }}</b> · 7დ: <b>{{ $summary['active7d'] }}</b> · {{ $range }}დ: <b>{{ $summary['activeRange'] }}</b> · 30დ: <b>{{ $summary['active30d'] }}</b>.</p>
                 {!! $bars(array_column($series, 'active'), $labelsDays, 'a') !!}
+                <div class="ad-axis">
+                    <span>{{ $labelsDays[0] ?? '' }}</span>
+                    <span>{{ $labelsDays[count($labelsDays) - 1] ?? '' }}</span>
+                </div>
+
+                <h3 class="ad-h" style="margin-top:1.15rem">ახალი რეგისტრაციები დღეების მიხედვით ({{ $range }} დღე)</h3>
+                <p class="ad-explain">დღეს: <b>+{{ $summary['signupsToday'] }}</b> · 7დ: <b>+{{ $summary['signups7d'] }}</b> · {{ $range }}დ: <b>+{{ $summary['signupsRange'] }}</b> · 30დ: <b>+{{ $summary['signups30d'] }}</b>.</p>
+                {!! $bars(array_column($series, 'signups'), $labelsDays, 'b') !!}
                 <div class="ad-axis">
                     <span>{{ $labelsDays[0] ?? '' }}</span>
                     <span>{{ $labelsDays[count($labelsDays) - 1] ?? '' }}</span>

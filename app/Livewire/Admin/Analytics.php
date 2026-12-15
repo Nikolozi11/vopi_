@@ -127,6 +127,7 @@ class Analytics extends Component
         $today = $now->copy()->startOfDay();
         $from = $today->copy()->subDays($this->range - 1);
         $since7 = $today->copy()->subDays(6);
+        $since14 = $today->copy()->subDays(13);
         $since30 = $today->copy()->subDays(29);
 
         $users = User::orderByDesc('created_at')->get(['id', 'name', 'email', 'role', 'created_at']);
@@ -217,6 +218,12 @@ class Analytics extends Component
         };
 
         $totalUsers = $users->count();
+        $signupsToday = $users->filter(fn ($u) => $u->created_at && $u->created_at->gte($today))->count();
+        $signups7d = $users->filter(fn ($u) => $u->created_at && $u->created_at->gte($since7))->count();
+        $signups14d = $users->filter(fn ($u) => $u->created_at && $u->created_at->gte($since14))->count();
+        $signups30d = $users->filter(fn ($u) => $u->created_at && $u->created_at->gte($since30))->count();
+        $signupsRange = $users->filter(fn ($u) => $u->created_at && $u->created_at->gte($from))->count();
+
         $activeToday = $countActiveUsersBetween($today, $today);
         $active7d = $countActiveUsersBetween($since7, $today);
         $active30d = $countActiveUsersBetween($since30, $today);
@@ -254,45 +261,39 @@ class Analytics extends Component
         $analyticsRefreshesTotal = $repCount(null, true);
 
         $analyticsUsersCount = $analyticsReports->pluck('user_id')->filter()->unique()->count();
-        $analyticsPct = $this->pct($analyticsUsersCount, $totalUsers);
-        $schoolDaysPct = $this->pct($usersWithSchoolDays->count(), $totalUsers);
+        $analyticsPct = $this->pct($analyticsUsersCount,$totalUsers);
+        $schoolDaysPct =$this->pct($usersWithSchoolDays->count(),$totalUsers);
 
-        $tasksTotal = $tasks->count();
-        $tasksRange = $tasks->filter(fn ($t) => $t->created_at && $t->created_at->gte($from))->count();
-        $completedTasks = $tasks->where('is_completed', true)->count();
-        $endedTasks = $tasks->filter(fn ($t) => $t->end_time && $t->end_time->lt($now));
-        $endedDone = $endedTasks->where('is_completed', true)->count();
+        $tasksTotal =$tasks->count();
+        $tasksRange =$tasks->filter(fn ($t) => $t->created_at &&$t->created_at->gte($from))->count();$completedTasks = $tasks->where('is_completed', true)->count();$endedTasks = $tasks->filter(fn ($t) => $t->end_time && $t->end_time->lt($now));
+        $endedDone =$endedTasks->where('is_completed', true)->count();
 
-        $usersWithTask = $tasks->pluck('user_id')->unique();
-        $usersWithCompleted = $tasks->where('is_completed', true)->pluck('user_id')->unique();
+        $usersWithTask =$tasks->pluck('user_id')->unique();
+        $usersWithCompleted =$tasks->where('is_completed', true)->pluck('user_id')->unique();
         $usersReturned2Plus = collect($activeDaysByUser)->filter(fn ($d) => count($d) >= 2)->keys();
         $usersHabit4Plus = collect($activeDaysByUser)->filter(fn ($d) => count($d) >= 4)->keys();
 
-        $realNeedUserIds = $users->filter(function ($u) use ($usersWithTask, $usersReturned2Plus, $pushUsers, $usersWithCompleted) {
+        $realNeedUserIds = $users->filter(function ($u) use ($usersWithTask,$usersReturned2Plus, $pushUsers,$usersWithCompleted) {
             return $usersWithTask->contains($u->id)
                 && ($usersReturned2Plus->contains($u->id) || $pushUsers->has($u->id) || $usersWithCompleted->contains($u->id));
         })->pluck('id');
 
-        $activationPct = $this->pct($usersWithTask->count(), $totalUsers);
-        $returnPct = $this->pct($usersReturned2Plus->count(), $totalUsers);
-        $habitPct = $this->pct($usersHabit4Plus->count(), $totalUsers);
-        $pushPct = $this->pct($pushUsers->count(), $totalUsers);
-        $realNeedPct = $this->pct($realNeedUserIds->count(), $totalUsers);
-        $completionPct = $endedTasks->count() > 0
-            ? $this->pct($endedDone, $endedTasks->count())
-            : $this->pct($completedTasks, $tasksTotal);
-        $aiSharePct = $this->pct($aiTasksRange, max(1, $aiTasksRange + $manualTasksRange));
+        $activationPct =$this->pct($usersWithTask->count(),$totalUsers);
+        $returnPct =$this->pct($usersReturned2Plus->count(),$totalUsers);
+        $habitPct =$this->pct($usersHabit4Plus->count(),$totalUsers);
+        $pushPct =$this->pct($pushUsers->count(),$totalUsers);
+        $realNeedPct =$this->pct($realNeedUserIds->count(),$totalUsers);
+        $completionPct =$endedTasks->count() > 0
+            ? $this->pct($endedDone,$endedTasks->count())
+            : $this->pct($completedTasks, $tasksTotal);$aiSharePct = $this->pct($aiTasksRange, max(1, $aiTasksRange +$manualTasksRange));
 
-        if ($totalUsers === 0) {
-            $verdictTitle = 'ჯერ მონაწილეები არ არიან';
+        if ($totalUsers === 0) {$verdictTitle = 'ჯერ მონაწილეები არ არიან';
             $verdictText = 'როგორც კი პირველი სტუდენტები/მოსწავლეები დარეგისტრირდებიან და დავალებებს დაამატებენ, აქ გამოჩნდება სჭირდებათ თუ არა პლატფორმა.';
             $verdictTone = 'warn';
-        } elseif ($realNeedPct >= 40 && $returnPct >= 30) {
-            $verdictTitle = 'ძლიერი სიგნალი: ხალხს რეალურად სჭირდება';
+        } elseif ($realNeedPct >= 40 && $returnPct >= 30) {$verdictTitle = 'ძლიერი სიგნალი: ხალხს რეალურად სჭირდება';
             $verdictText = "მონაწილეთა {$realNeedPct}% არა მხოლოდ ერთხელ მოვიდა, არამედ იყენებს დავალებებს და ბრუნდება ან რთავს მაღვიძარას. ეს კარგი საფუძველია სტარტაპის შემდეგი ნაბიჯისთვის.";
             $verdictTone = 'good';
-        } elseif ($activationPct >= 45 && $returnPct < 25) {
-            $verdictTitle = 'ცდილობენ, მაგრამ ჩვევად ჯერ არ იქცა';
+        } elseif ($activationPct >= 45 && $returnPct < 25) {$verdictTitle = 'ცდილობენ, მაგრამ ჩვევად ჯერ არ იქცა';
             $verdictText = "დავალებას ბევრი ქმნის ({$activationPct}%), მაგრამ უკან მხოლოდ {$returnPct}% ბრუნდება. ნახე, რატომ არ ბრუნდებიან — მაგალითად, მაღვიძარა/შეხსენება ხომ არ აკლიათ ან ყოველდღიური სარგებელი ხომ არ არის ნათელი.";
             $verdictTone = 'warn';
         } else {
@@ -302,13 +303,11 @@ class Analytics extends Component
         }
 
         $series = [];
-        for ($d = $from->copy(); $d->lte($today); $d->addDay()) {
-            $key = $d->toDateString();
-            $series[] = [
+        for ($d =$from->copy(); $d->lte($today); $d->addDay()) {$key = $d->toDateString();$series[] = [
                 'date' => $d->copy(),
                 'active' => collect($activeDaysByUser)->filter(fn ($days) => isset($days[$key]))->count(),
-                'tasks' => $tasks->filter(fn ($t) => $t->created_at && $t->created_at->toDateString() === $key)->count(),
-                'signups' => $users->filter(fn ($u) => $u->created_at && $u->created_at->toDateString() === $key)->count(),
+                'tasks' => $tasks->filter(fn ($t) => $t->created_at && $t->created_at->toDateString() ===$key)->count(),
+                'signups' => $users->filter(fn ($u) =>$u->created_at && $u->created_at->toDateString() ===$key)->count(),
             ];
         }
 
@@ -326,17 +325,15 @@ class Analytics extends Component
             'plan_click_pro' => 'პაკეტის არჩევა: Vopi Pro (17.90 ₾)',
         ];
         $features = [];
-        foreach ($featureMap as $type => $label) {
-            $features[] = [
+        foreach ($featureMap as$type => $label) {$features[] = [
                 'label' => $label,
-                'inRange' => $evCount($type, $from),
-                'last30' => $evCount($type, $since30),
+                'inRange' => $evCount($type,$from),
+                'last30' => $evCount($type,$since30),
                 'total' => $evCount($type),
             ];
         }
 
-        if ($hasAnalyticsReports) {
-            $features[] = [
+        if ($hasAnalyticsReports) {$features[] = [
                 'label' => 'AI ანალიტიკის რეპორტები',
                 'inRange' => $analyticsReportsRange,
                 'last30' => $analyticsReports30,
@@ -350,39 +347,29 @@ class Analytics extends Component
             ];
         }
 
-        $rows = $users->map(function ($u) use ($tasks, $events, $analyticsReports, $activeDaysByUser, $pushUsers, $profiles, $realNeedUserIds) {
-            $uTasks = $tasks->where('user_id', $u->id);
-            $uEvents = $events->where('user_id', $u->id);
-            $uReports = $analyticsReports->where('user_id', $u->id);
-            $taskCnt = $uTasks->count();
-            $doneCnt = $uTasks->where('is_completed', true)->count();
-            $aiCnt = $uEvents->whereIn('type', ['ai_message', 'task_ai'])->count() + $uReports->count();
-            $daysCnt = count($activeDaysByUser[$u->id] ?? []);
-            $hasPush = $pushUsers->has($u->id);
-            $hasProfile = $profiles->has($u->id);
-            $isRealNeed = $realNeedUserIds->contains($u->id);
+        $rows =$users->map(function ($u) use ($tasks, $events,$analyticsReports, $activeDaysByUser,$pushUsers, $profiles,$realNeedUserIds) {
+            $uTasks =$tasks->where('user_id', $u->id);$uEvents = $events->where('user_id',$u->id);
+            $uReports =$analyticsReports->where('user_id', $u->id);$taskCnt = $uTasks->count();$doneCnt = $uTasks->where('is_completed', true)->count();$aiCnt = $uEvents->whereIn('type', ['ai_message', 'task_ai'])->count() +$uReports->count();
+            $daysCnt = count($activeDaysByUser[$u->id] ?? []);$hasPush = $pushUsers->has($u->id);
+            $hasProfile =$profiles->has($u->id);$isRealNeed = $realNeedUserIds->contains($u->id);
 
             $lastActivity = collect([
-                $uEvents->max('at'),
-                $uReports->max('at'),
-                $uTasks->max('created_at'),
-                $u->created_at,
+                $uEvents->max('at'),$uReports->max('at'),
+                $uTasks->max('created_at'),$u->created_at,
             ])->filter()->max();
 
-            $needScore = $taskCnt + ($doneCnt * 3) + ($daysCnt * 2) + $aiCnt + ($hasPush ? 2 : 0);
+            $needScore =$taskCnt + ($doneCnt * 3) + ($daysCnt * 2) + $aiCnt + ($hasPush ? 2 : 0);
 
-            if ($isRealNeed) {
-                $statusLabel = 'რეალურად იყენებს';
+            if ($isRealNeed) {$statusLabel = 'რეალურად იყენებს';
                 $statusType = 'real_need';
-            } elseif ($taskCnt > 0 || $daysCnt > 0 || $uReports->count() > 0) {
-                $statusLabel = 'მხოლოდ მოსინჯა';
+            } elseif ($taskCnt > 0 ||$daysCnt > 0 || $uReports->count() > 0) {$statusLabel = 'მხოლოდ მოსინჯა';
                 $statusType = 'tried_once';
             } else {
                 $statusLabel = 'უმოქმედოა';
                 $statusType = 'inactive';
             }
 
-            $role = $u->role ?: 'student';
+            $role =$u->role ?: 'student';
 
             return [
                 'id' => $u->id,
@@ -404,13 +391,12 @@ class Analytics extends Component
             ];
         });
 
-        if ($this->filter !== 'all') {
-            $rows = $rows->filter(fn ($r) => $r['status_type'] === $this->filter);
+        if ($this->filter !== 'all') {$rows = $rows->filter(fn ($r) => $r['status_type'] ===$this->filter);
         }
 
         if ($this->search !== '') {
             $q = mb_strtolower(trim($this->search));
-            $rows = $rows->filter(fn ($r) => str_contains(mb_strtolower($r['name'] . ' ' . $r['email']), $q));
+            $rows =$rows->filter(fn ($r) => str_contains(mb_strtolower($r['name'] . ' ' . $r['email']),$q));
         }
 
         $rows = $rows->sortByDesc(function ($r) {
@@ -418,12 +404,10 @@ class Analytics extends Component
         })->values();
 
         $inspected = null;
-        if ($this->selectedUserId) {
-            $foundUser = $users->firstWhere('id', $this->selectedUserId);
-            if ($foundUser) {
-                $inspected = [
+        if ($this->selectedUserId) {$foundUser = $users->firstWhere('id',$this->selectedUserId);
+            if ($foundUser) {$inspected = [
                     'user' => $foundUser,
-                    'events' => $events->where('user_id', $foundUser->id)->sortByDesc('at')->take(15),
+                    'events' => $events->where('user_id',$foundUser->id)->sortByDesc('at')->take(15),
                 ];
             }
         }
@@ -434,6 +418,11 @@ class Analytics extends Component
             'verdictTone' => $verdictTone,
             'summary' => [
                 'totalUsers' => $totalUsers,
+                'signupsToday' => $signupsToday,
+                'signups7d' => $signups7d,
+                'signups14d' => $signups14d,
+                'signups30d' => $signups30d,
+                'signupsRange' => $signupsRange,
                 'activeToday' => $activeToday,
                 'active7d' => $active7d,
                 'active30d' => $active30d,
