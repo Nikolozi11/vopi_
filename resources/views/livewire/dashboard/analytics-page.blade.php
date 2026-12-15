@@ -332,8 +332,8 @@
     <div class="ap-wrap">
         <header class="ap-top">
             <div style="min-width:0">
-                <p class="ap-hello">Vopi · ყველა მომხმარებლის საერთო სურათი</p>
-                <h1 class="ap-title">სისტემური ანალიზი და AI რჩევები</h1>
+                <p class="ap-hello">Vopi · შენი პირადი სურათი</p>
+                <h1 class="ap-title">პირადი ანალიზი და AI რჩევები</h1>
             </div>
 
             <div class="ap-actions">
@@ -381,7 +381,7 @@
         <div class="ap-grid-2">
             <section class="ap-card">
                 <div class="ap-head" style="margin-bottom:.35rem">
-                    <h2 class="ap-h2">ბოლო 7 დღის საერთო რიტმი</h2>
+                    <h2 class="ap-h2">ბოლო 7 დღის შენი რიტმი</h2>
                     <span class="ap-tag">{{ $totals['active_days_7'] ?? 0 }} / 7 აქტიური დღე</span>
                 </div>
                 <div class="ap-big-stat">
@@ -419,8 +419,8 @@
 
             <section class="ap-card">
                 <div class="ap-head" style="margin-bottom:.5rem">
-                    <h2 class="ap-h2">საგნების საერთო სტატუსი</h2>
-                    <span class="ap-tag">ყველა მომხმარებლის ბაზა</span>
+                    <h2 class="ap-h2">შენი საგნების სტატუსი</h2>
+                    <span class="ap-tag">შენი განრიგი</span>
                 </div>
 
                 @if(!empty($subjects))
@@ -442,7 +442,7 @@
                         @endforeach
                     </div>
                 @else
-                    <p class="ap-small" style="margin-top:.8rem">როცა სისტემაში საგნები და დავალებები დაემატება, აქ გამოჩნდება საერთო სტატუსი.</p>
+                    <p class="ap-small" style="margin-top:.8rem">როცა შენს განრიგში საგნებს და დავალებებს დაამატებ, აქ გამოჩნდება შენი პროგრესი.</p>
                 @endif
             </section>
         </div>
@@ -451,7 +451,7 @@
             <div class="ap-head">
                 <h2 class="ap-h2">
                     {!! $ic($I['spark'], 'ap-h2-ic') !!}
-                    <span>AI შეფასება და რჩევები მონაცემების ბაზის მიხედვით</span>
+                    <span>AI შეფასება და რჩევები შენი შედეგების მიხედვით</span>
                 </h2>
                 <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap">
                     @if(!empty($reportDate))

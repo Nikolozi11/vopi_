@@ -23,7 +23,7 @@ class AnalyticsPage extends Component
         }
 
         $today = now()->toDateString();
-        $this->stats = $analytics->gatherSystemWideAnalytics();
+        $this->stats = $analytics->gatherUserAnalytics($user->id);
 
         if (! Schema::hasTable('ai_analytics_reports')) {
             $this->report = $analytics->buildFallbackReport($this->stats);
@@ -54,7 +54,7 @@ class AnalyticsPage extends Component
         }
 
         $today = now()->toDateString();
-        $this->stats = $analytics->gatherSystemWideAnalytics();
+        $this->stats = $analytics->gatherUserAnalytics($user->id);
 
         if (! Schema::hasTable('ai_analytics_reports')) {
             $this->limitMessage = 'ანალიტიკის ცხრილი ჯერ არ არის შექმნილი.';
@@ -85,7 +85,7 @@ class AnalyticsPage extends Component
         $this->report = $generated;
         $this->reportDate = $today;
         $this->refreshedToday = true;
-        $this->limitMessage = 'AI შეფასება და რჩევები განახლდა ყველა მომხმარებლის მონაცემებზე დაყრდნობით.';
+        $this->limitMessage = 'AI შეფასება და რჩევები განახლდა შენს მონაცემებზე დაყრდნობით.';
     }
 
     private function isBrokenOrLegacy(string $text): bool
