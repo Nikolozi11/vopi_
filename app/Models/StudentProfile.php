@@ -17,11 +17,13 @@ class StudentProfile extends Model
         'school_start_time',
         'school_end_time',
         'school_days',
+        'school_day_times',
     ];
 
     protected $casts = [
         'has_tutor' => 'boolean',
         'school_days' => 'array',
+        'school_day_times' => 'array',
     ];
 
     public function user()

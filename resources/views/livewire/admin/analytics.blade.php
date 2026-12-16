@@ -39,8 +39,19 @@
     $labelsDays = array_map(fn ($s) => $s['date']->day . ' ' . $months[$s['date']->month - 1], $series);
 @endphp
 
-<div class="ad" x-data="{ darkMode: localStorage.getItem('darkMode') === 'true' || document.documentElement.classList.contains('dark') }"
-     x-init="setInterval(() => darkMode = localStorage.getItem('darkMode') === 'true' || document.documentElement.classList.contains('dark'), 200)"
+<div class="ad"
+     x-data="{
+         darkMode: localStorage.getItem('darkMode') === 'true' || document.documentElement.classList.contains('dark'),
+         syncTheme() {
+             this.darkMode = localStorage.getItem('darkMode') === 'true' || document.documentElement.classList.contains('dark');
+         }
+     }"
+     x-init="
+         syncTheme();
+         window.addEventListener('storage', () => syncTheme());
+         const obs = new MutationObserver(() => syncTheme());
+         obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+     "
      :class="{ 'ad-dark': darkMode }">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -94,11 +105,7 @@
                 padding:1.25rem 1.4rem;
             }
         }
-        .ad-reg-kicker {
-            font-size:.82rem;
-            font-weight:700;
-            color:var(--muted);
-        }
+        .ad-reg-kicker { font-size:.82rem; font-weight:700; color:var(--muted); }
         .ad-reg-big {
             font-family:'Noto Serif Georgian',Georgia,serif;
             font-size:clamp(1.9rem,4.5vw,2.5rem);
@@ -108,48 +115,15 @@
             margin-top:.2rem;
             font-variant-numeric:tabular-nums;
         }
-        .ad-reg-sub {
-            color:var(--muted);
-            font-size:.8rem;
-            margin-top:.25rem;
-            line-height:1.45;
-        }
-        .ad-reg-periods {
-            display:grid;
-            grid-template-columns:repeat(2,minmax(0,1fr));
-            gap:.65rem;
-        }
-        @media(min-width:640px) {
-            .ad-reg-periods {
-                grid-template-columns:repeat(4,minmax(0,1fr));
-                gap:.75rem;
-            }
-        }
-        .ad-reg-period {
-            background:var(--surface2);
-            border:1px solid var(--line);
-            border-radius:15px;
-            padding:.75rem .85rem;
-        }
-        .ad-reg-period.active-range {
-            background:var(--brand-soft);
-            border-color:var(--brand);
-        }
-        .ad-reg-period span {
-            display:block;
-            font-size:.74rem;
-            font-weight:600;
-            color:var(--muted);
-        }
+        .ad-reg-sub { color:var(--muted); font-size:.8rem; margin-top:.25rem; line-height:1.45; }
+        .ad-reg-periods { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; }
+        @media(min-width:640px) { .ad-reg-periods { grid-template-columns:repeat(4,minmax(0,1fr)); gap:.75rem; } }
+        .ad-reg-period { background:var(--surface2); border:1px solid var(--line); border-radius:15px; padding:.75rem .85rem; }
+        .ad-reg-period.active-range { background:var(--brand-soft); border-color:var(--brand); }
+        .ad-reg-period span { display:block; font-size:.74rem; font-weight:600; color:var(--muted); }
         .ad-reg-period b {
-            display:block;
-            font-family:'Noto Serif Georgian',Georgia,serif;
-            font-size:1.35rem;
-            font-weight:700;
-            line-height:1.15;
-            color:var(--good);
-            margin-top:.2rem;
-            font-variant-numeric:tabular-nums;
+            display:block; font-family:'Noto Serif Georgian',Georgia,serif; font-size:1.35rem;
+            font-weight:700; line-height:1.15; color:var(--good); margin-top:.2rem; font-variant-numeric:tabular-nums;
         }
 
         .ad-grid { display:grid; gap:.85rem; }
@@ -160,59 +134,18 @@
         .ad-g2 { grid-template-columns:minmax(0,1fr); }
         @media(min-width:960px) { .ad-g2 { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 
-        .ad-plans-grid {
-            display:grid;
-            grid-template-columns:minmax(0,1fr);
-            gap:.75rem;
-            margin-top:.8rem;
-        }
-        @media(min-width:720px) {
-            .ad-plans-grid {
-                grid-template-columns:repeat(3,minmax(0,1fr));
-                gap:.9rem;
-            }
-        }
+        .ad-plans-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem; margin-top:.8rem; }
+        @media(min-width:720px) { .ad-plans-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:.9rem; } }
         .ad-plan-box {
-            padding:.9rem 1rem;
-            border-radius:15px;
-            background:var(--surface2);
-            border:1px solid var(--line);
-            display:flex;
-            align-items:center;
-            justify-content:space-between;
-            gap:.75rem;
+            padding:.9rem 1rem; border-radius:15px; background:var(--surface2); border:1px solid var(--line);
+            display:flex; align-items:center; justify-content:space-between; gap:.75rem;
         }
-        .ad-plan-box.featured {
-            background:var(--brand-soft);
-            border-color:var(--brand);
-        }
-        .ad-plan-name {
-            font-weight:700;
-            font-size:.9rem;
-            line-height:1.35;
-        }
-        .ad-plan-stat {
-            display:inline-flex;
-            align-items:baseline;
-            gap:.3rem;
-            white-space:nowrap;
-            flex-shrink:0;
-        }
-        .ad-plan-num {
-            font-family:'Noto Serif Georgian',Georgia,serif;
-            font-size:1.5rem;
-            font-weight:700;
-            line-height:1;
-            color:var(--brand);
-        }
-        .ad-plan-box.featured .ad-plan-num {
-            color:var(--good);
-        }
-        .ad-plan-lbl {
-            font-size:.78rem;
-            font-weight:600;
-            color:var(--muted);
-        }
+        .ad-plan-box.featured { background:var(--brand-soft); border-color:var(--brand); }
+        .ad-plan-name { font-weight:700; font-size:.9rem; line-height:1.35; }
+        .ad-plan-stat { display:inline-flex; align-items:baseline; gap:.3rem; white-space:nowrap; flex-shrink:0; }
+        .ad-plan-num { font-family:'Noto Serif Georgian',Georgia,serif; font-size:1.5rem; font-weight:700; line-height:1; color:var(--brand); }
+        .ad-plan-box.featured .ad-plan-num { color:var(--good); }
+        .ad-plan-lbl { font-size:.78rem; font-weight:600; color:var(--muted); }
 
         .ad-h { font-weight:700; font-size:1rem; margin-bottom:.25rem; }
         .ad-explain { color:var(--muted); font-size:.79rem; line-height:1.5; margin-top:.28rem; }
@@ -264,9 +197,7 @@
             background:var(--surface2); border:1px solid var(--line);
             display:flex; flex-direction:column; gap:.75rem;
         }
-        .ad-modal-role-top {
-            display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem;
-        }
+        .ad-modal-role-top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; }
         .ad-modal-danger-row {
             display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem;
             padding-top:.65rem; border-top:1px solid var(--line);
@@ -279,13 +210,11 @@
         .ad-btn-danger:hover { background:var(--bad); color:#fff; border-color:var(--bad); }
         .ad-role-seg {
             display:inline-flex; align-items:center; flex-wrap:wrap;
-            padding:2px; border-radius:10px;
-            background:var(--surface); border:1px solid var(--line);
+            padding:2px; border-radius:10px; background:var(--surface); border:1px solid var(--line);
         }
         .ad-role-btn {
             border:0; background:transparent; color:var(--muted);
-            padding:.32rem .65rem; border-radius:8px;
-            font-size:.74rem; font-weight:600; line-height:1.2; white-space:nowrap;
+            padding:.32rem .65rem; border-radius:8px; font-size:.74rem; font-weight:600; line-height:1.2; white-space:nowrap;
         }
         .ad-role-btn:hover { color:var(--ink); }
         .ad-role-btn.active { background:var(--brand); color:#fff; }
@@ -362,33 +291,33 @@
 
         <div class="ad-grid ad-g4 ad-sec">
             <div class="ad-card ad-kpi">
-                <span>რეალურად იყენებს</span>
+                <span>რეალურად იყენებს ({{ $range }}დ)</span>
                 <b class="{{ $summary['realNeedPct'] >= 40 ? 'good' : 'warn' }}">{{ $summary['realNeedPct'] }}% <span style="font-size:.92rem">({{ $summary['realNeedCount'] }}/{{ $summary['totalUsers'] }})</span></b>
-                <p class="ad-explain">ვინც შექმნა დავალება და ან 2+ დღეს დაბრუნდა, ან დავალება შეასრულა / მაღვიძარა ჩართო.</p>
+                <p class="ad-explain">ვინც ბოლო {{ $range }} დღეში შექმნა დავალება ან მიწერა AI-ს და თან 2+ დღეს აქტიური იყო, ან დავალება შეასრულა / Push ჩართო.</p>
             </div>
 
             <div class="ad-card ad-kpi">
-                <span>საქმე შექმნა პირველივე ცდაზე</span>
+                <span>საქმე შექმნა ({{ $range }}დ)</span>
                 <b class="{{ $summary['activationPct'] >= 50 ? 'good' : 'warn' }}">{{ $summary['activationPct'] }}%</b>
-                <p class="ad-explain">დარეგისტრირებულთაგან რამდენმა დაამატა მინიმუმ 1 დავალება — ეს აჩვენებს, მარტივია თუ არა დაწყება.</p>
+                <p class="ad-explain">სულ მომხმარებლებიდან რამდენმა შექმნა მინიმუმ 1 დავალება ბოლო {{ $range }} დღეში.</p>
             </div>
 
             <div class="ad-card ad-kpi">
-                <span>მეორე დღესაც დაბრუნდა</span>
+                <span>2+ დღე აქტიური ({{ $range }}დ)</span>
                 <b class="{{ $summary['returnPct'] >= 35 ? 'good' : 'warn' }}">{{ $summary['returnPct'] }}%</b>
-                <p class="ad-explain">მინიმუმ 2 სხვადასხვა დღეს აქტიური მონაწილეები. თუ ეს დაბალია, მხოლოდ „ერთხელ შემოიხედა“ სიტუაციაა.</p>
+                <p class="ad-explain">მინიმუმ 2 სხვადასხვა დღეს აქტიური მონაწილეები ბოლო {{ $range }} დღეში.</p>
             </div>
 
             <div class="ad-card ad-kpi">
-                <span>დავალებების შესრულება</span>
+                <span>დავალებების შესრულება ({{ $range }}დ)</span>
                 <b class="{{ $summary['completionPct'] >= 50 ? 'good' : 'warn' }}">{{ $summary['completionPct'] }}%</b>
-                <p class="ad-explain">დაგეგმილი დავალებებიდან რამდენი მიიყვანეს ბოლომდე ({{ $summary['completedTasks'] }}/{{ $summary['tasksTotal'] }} დავალება; {{ $range }}დ-ში ახალი: {{ $summary['tasksRange'] }}).</p>
+                <p class="ad-explain">შესრულებული დავალებების წილი ({{ $summary['completedTasks'] }} შესრულდა; სულ ბაზაში: {{ $summary['completedTasks'] }}/{{ $summary['tasksTotal'] }}, {{ $range }}დ-ში ახალი: {{ $summary['tasksRange'] }}).</p>
             </div>
         </div>
 
         <section class="ad-sec ad-card">
-            <h2 class="ad-h">რომელი პაკეტი აარჩიეს (უნიკალური მომხმარებლები)</h2>
-            <p class="ad-explain">რამდენმა განსხვავებულმა მომხმარებელმა დააჭირა თითოეული პაკეტის არჩევის ღილაკს.</p>
+            <h2 class="ad-h">რომელი პაკეტი აარჩიეს ({{ $range }} დღე — უნიკალური მომხმარებლები)</h2>
+            <p class="ad-explain">რამდენმა განსხვავებულმა მომხმარებელმა დააჭირა თითოეული პაკეტის არჩევის ღილაკს არჩეულ პერიოდში.</p>
             <div class="ad-plans-grid">
                 <div class="ad-plan-box">
                     <span class="ad-plan-name">Vopi Basic (5.90 ₾)</span>
@@ -436,10 +365,10 @@
                 </div>
                 <p class="ad-explain" style="margin-top:.75rem">
                     • მაღვიძარა/Push ჩართული აქვს მონაწილეთა <b>{{ $summary['pushPct'] }}%</b>-ს ·
-                    • AI ანალიტიკით ისარგებლა <b>{{ $summary['analyticsPct'] }}%</b>-მა ({{ $summary['analyticsUsersCount'] }}/{{ $summary['totalUsers'] }}) ·
+                    • AI ანალიტიკით ({{ $range }}დ) ისარგებლა <b>{{ $summary['analyticsPct'] }}%</b>-მა ({{ $summary['analyticsUsersCount'] }}/{{ $summary['totalUsers'] }}) ·
                     • სასწავლო დღეები მითითებული აქვს <b>{{ $summary['schoolDaysPct'] }}%</b>-ს ·
                     • AI დავალებების წილი ({{ $range }}დ): <b>{{ $summary['aiSharePct'] }}%</b> ({{ $summary['aiMessages'] }} AI შეტყობინება) ·
-                    • 4+ დღე აქტიური: <b>{{ $summary['habitPct'] }}%</b>.
+                    • 4+ დღე აქტიური ({{ $range }}დ): <b>{{ $summary['habitPct'] }}%</b>.
                 </p>
             </div>
 
@@ -471,7 +400,7 @@
         </div>
 
         <section class="ad-sec ad-card">
-            <h2 class="ad-h">თითოეული მონაწილე რას აკეთებს</h2>
+            <h2 class="ad-h">თითოეული მონაწილე რას აკეთებს ({{ $range }} დღის ჭრილში)</h2>
             <p class="ad-explain">დააჭირე ადამიანს, რომ ნახო მისი ინფო, მოქმედებები, შეუცვალო როლი ან წაშალო მომხმარებელი.</p>
 
             @if (session()->has('role_status') && ! $inspected)

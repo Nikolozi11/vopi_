@@ -36,13 +36,16 @@ class Register extends Component
 
     public function mount(): void
     {
+        $this->initProfileScheduleDefaults();
         $this->tutors = [$this->blankTutor()];
         $this->activities = [$this->blankActivity()];
     }
 
-    public function selectRole(string $selectedRole)
+    public function selectRole(string $selectedRole): void
     {
-        $this->role =$selectedRole;
+        if (in_array($selectedRole, ['student', 'teacher', 'parent'], true)) {
+            $this->role = $selectedRole;
+        }
     }
 
     protected function stepOneRules(): array
@@ -57,7 +60,7 @@ class Register extends Component
 
     protected function messages(): array
     {
-        return [
+        return array_merge([
             'name.required' => 'გთხოვთ, შეიყვანოთ სახელი და გვარი.',
             'name.string' => 'სახელი და გვარი უნდა იყოს ტექსტური ფორმატის.',
             'name.max' => 'სახელი და გვარი არ უნდა აღემატებოდეს 255 სიმბოლოს.',
@@ -81,7 +84,7 @@ class Register extends Component
             'avg_minutes_per_subject.required' => 'გთხოვთ, მიუთითოთ დრო ერთ საგანზე.',
             'avg_minutes_per_subject.min' => 'დრო ერთ საგანზე უნდა იყოს მინიმუმ 15 წუთი.',
             'avg_minutes_per_subject.max' => 'დრო ერთ საგანზე არ უნდა აღემატებოდეს 180 წუთს.',
-        ];
+        ], $this->profileMessages());
     }
 
     public function nextStep()
@@ -89,14 +92,16 @@ class Register extends Component
         if ($this->step === 1) {
             $this->validate($this->stepOneRules());
 
-            if ($this->role === 'student') {$this->step = 2;
-            } else {
-                return $this->register();
+            if ($this->role === 'student') {
+                $this->step = 2;
+                return null;
             }
+
+            return $this->register();
         }
     }
 
-    public function previousStep()
+    public function previousStep(): void
     {
         $this->step = 1;
     }
@@ -105,10 +110,12 @@ class Register extends Component
     {
         $this->validate($this->stepOneRules());
 
-        if ($this->role === 'student') {$this->validateProfile();
+        if ($this->role === 'student') {
+            $this->validateProfile();
         }
 
-        $user = DB::transaction(function () {$user = User::create([
+        $user = DB::transaction(function () {
+            $user = User::create([
                 'name' => trim($this->name),
                 'email' => trim($this->email),
                 'password' => Hash::make($this->password),
@@ -116,19 +123,26 @@ class Register extends Component
             ]);
 
             if ($this->role === 'student') {
-                $tutorRows =$this->tutorRows();
+                $tutorRows = $this->tutorRows();
+                $activityRows = $this->activityRows();
+                $dayTimes = $this->normalizedSchoolDayTimes();
 
                 StudentProfile::create([
                     'user_id' => $user->id,
                     'avg_study_hours_per_day' => $this->avg_study_hours_per_day,
                     'avg_minutes_per_subject' => $this->avg_minutes_per_subject,
-                    'has_tutor' => count($tutorRows) > 0, 'school_start_time' =>$this->school_start_time,
+                    'has_tutor' => count($tutorRows) > 0,
+                    'school_start_time' => $this->school_start_time,
                     'school_end_time' => $this->school_end_time,
                     'school_days' => array_map('intval', $this->school_days),
+                    'school_day_times' => $dayTimes,
                 ]);
 
                 $user->tutors()->createMany($tutorRows);
-                $user->activities()->createMany($this->activityRows());
+
+                if (count($activityRows) > 0) {
+                    $user->activities()->createMany($activityRows);
+                }
             }
 
             return $user;

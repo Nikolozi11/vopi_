@@ -9,6 +9,7 @@
         @keyframes vp-slide { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
         @keyframes vp-spin { to { transform: rotate(360deg); } }
         @keyframes vp-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+
         .vp-card { animation: vp-rise .5s cubic-bezier(.2, .8, .2, 1) both; }
         .vp-step { animation: vp-step .4s cubic-bezier(.2, .8, .2, 1) both; }
         .vp-err { animation: vp-slide .25s ease-out both; display: block; }
@@ -36,7 +37,13 @@
         .vp-btn:hover { filter: brightness(1.08); }
         .vp-btn:active { transform: scale(.98); }
         .vp-spinner { width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; animation: vp-spin .7s linear infinite; display: inline-block; }
-        @media (prefers-reduced-motion: reduce) { .vp-card, .vp-step, .vp-err, .vp-roletick, .vp-tick, .vp-bot, .vp-spinner, .vp-role.is-on .vp-roleicon { animation-duration: .01ms !important; animation-iteration-count: 1 !important; } .vp-tick { stroke-dashoffset: 0; } }
+
+        @media (prefers-reduced-motion: reduce) {
+            .vp-card, .vp-step, .vp-err, .vp-roletick, .vp-tick, .vp-bot, .vp-spinner, .vp-role.is-on .vp-roleicon {
+                animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+            }
+            .vp-tick { stroke-dashoffset: 0; }
+        }
     </style>
 
     <div class="vp-card sm:mx-auto sm:w-full sm:max-w-xl">
@@ -56,14 +63,24 @@
                 <div class="mb-6 flex items-center justify-center space-x-3 sm:space-x-4">
                     <div class="flex items-center space-x-2">
                         <span class="vp-dot w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold {{ $step === 1 ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/30' : 'bg-emerald-500 text-white is-done' }}">
-                            @if($step === 1) 1 @else <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path class="vp-tick" d="M5 12.5l4.5 4.5L19 7.5"/></svg> @endif
+                            @if($step === 1)
+                                1
+                            @else
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path class="vp-tick" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                            @endif
                         </span>
                         <span class="text-xs font-medium" :class="darkMode ? 'text-slate-300' : 'text-slate-700'">ანგარიში</span>
                     </div>
+
                     <div class="vp-line w-10 sm:w-12 h-0.5 rounded {{ $step === 2 ? 'is-on' : '' }}" :class="darkMode ? 'bg-slate-800' : 'bg-slate-200'"><i></i></div>
+
                     <div class="flex items-center space-x-2">
-                        <span class="vp-dot w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold {{ $step === 2 ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/30' : '' }}"
-                              :class="darkMode ? '{{ $step === 2 ? '' : 'bg-slate-800 text-slate-400 border border-slate-700' }}' : '{{ $step === 2 ? '' : 'bg-slate-100 text-slate-500 border border-slate-200' }}'">2</span>
+                        @if($step === 2)
+                            <span class="vp-dot w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold bg-indigo-600 text-white shadow-md shadow-indigo-500/30">2</span>
+                        @else
+                            <span class="vp-dot w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold"
+                                  :class="darkMode ? 'bg-slate-800 text-slate-400 border border-slate-700' : 'bg-slate-100 text-slate-500 border border-slate-200'">2</span>
+                        @endif
                         <span class="text-xs font-medium" :class="darkMode ? 'text-slate-300' : 'text-slate-700'">AI პროფილი</span>
                     </div>
                 </div>
@@ -75,52 +92,35 @@
                     <div>
                         <label class="block text-xs font-semibold mb-2 transition-colors" :class="darkMode ? 'text-slate-400' : 'text-slate-600'">აირჩიეთ როლი</label>
                         <div class="grid grid-cols-3 gap-2 sm:gap-3">
-                            <button type="button" wire:click="selectRole('student')" wire:key="role-student"
-                                class="vp-role relative py-4 px-2 text-center rounded-2xl font-medium text-xs sm:text-sm flex flex-col items-center justify-center gap-1.5 {{ $role === 'student' ? 'is-on' : '' }}"
-                                :class="darkMode ?
-                                    ({{ $role === 'student' ? 'true' : 'false' }} ? 'border-2 border-indigo-500 bg-indigo-600/25 text-white shadow-lg shadow-indigo-500/20' : 'border border-slate-800 bg-slate-900/40 text-slate-400 hover:border-slate-700 hover:text-slate-200') :
-                                    ({{ $role === 'student' ? 'true' : 'false' }} ? 'border-2 border-indigo-600 bg-indigo-50 text-indigo-900 shadow-md shadow-indigo-100' : 'border border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:text-slate-900')">
-                                @if($role === 'student')
-                                    <span class="vp-roletick absolute top-2 right-2 w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center">
-                                        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path class="vp-tick" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-                                    </span>
-                                @endif
-                                <svg class="vp-roleicon w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg>
-                                <span class="font-semibold">მოსწავლე</span>
-                            </button>
+                            @php
+                                $roleButtons = [
+                                    ['key' => 'student', 'label' => 'მოსწავლე', 'icon' => '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>'],
+                                    ['key' => 'teacher', 'label' => 'მასწავლებელი', 'icon' => '<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/>'],
+                                    ['key' => 'parent', 'label' => 'მშობელი', 'icon' => '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'],
+                                ];
+                            @endphp
 
-                            <button type="button" wire:click="selectRole('teacher')" wire:key="role-teacher"
-                                class="vp-role relative py-4 px-2 text-center rounded-2xl font-medium text-xs sm:text-sm flex flex-col items-center justify-center gap-1.5 {{ $role === 'teacher' ? 'is-on' : '' }}"
-                                :class="darkMode ?
-                                    ({{ $role === 'teacher' ? 'true' : 'false' }} ? 'border-2 border-indigo-500 bg-indigo-600/25 text-white shadow-lg shadow-indigo-500/20' : 'border border-slate-800 bg-slate-900/40 text-slate-400 hover:border-slate-700 hover:text-slate-200') :
-                                    ({{ $role === 'teacher' ? 'true' : 'false' }} ? 'border-2 border-indigo-600 bg-indigo-50 text-indigo-900 shadow-md shadow-indigo-100' : 'border border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:text-slate-900')">
-                                @if($role === 'teacher')
-                                    <span class="vp-roletick absolute top-2 right-2 w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center">
-                                        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path class="vp-tick" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-                                    </span>
-                                @endif
-                                <svg class="vp-roleicon w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/></svg>
-                                <span class="font-semibold">მასწავლებელი</span>
-                            </button>
-
-                            <button type="button" wire:click="selectRole('parent')" wire:key="role-parent"
-                                class="vp-role relative py-4 px-2 text-center rounded-2xl font-medium text-xs sm:text-sm flex flex-col items-center justify-center gap-1.5 {{ $role === 'parent' ? 'is-on' : '' }}"
-                                :class="darkMode ?
-                                    ({{ $role === 'parent' ? 'true' : 'false' }} ? 'border-2 border-indigo-500 bg-indigo-600/25 text-white shadow-lg shadow-indigo-500/20' : 'border border-slate-800 bg-slate-900/40 text-slate-400 hover:border-slate-700 hover:text-slate-200') :
-                                    ({{ $role === 'parent' ? 'true' : 'false' }} ? 'border-2 border-indigo-600 bg-indigo-50 text-indigo-900 shadow-md shadow-indigo-100' : 'border border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:text-slate-900')">
-                                @if($role === 'parent')
-                                    <span class="vp-roletick absolute top-2 right-2 w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center">
-                                        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path class="vp-tick" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-                                    </span>
-                                @endif
-                                <svg class="vp-roleicon w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                                <span class="font-semibold">მშობელი</span>
-                            </button>
-
+                            @foreach($roleButtons as $rb)
+                                @php $isSel = $role === $rb['key']; @endphp
+                                <button type="button" wire:click="selectRole('{{ $rb['key'] }}')" wire:key="role-{{ $rb['key'] }}"
+                                    class="vp-role relative py-4 px-2 text-center rounded-2xl font-medium text-xs sm:text-sm flex flex-col items-center justify-center gap-1.5 {{ $isSel ? 'is-on' : '' }}"
+                                    @if($isSel)
+                                        :class="darkMode ? 'border-2 border-indigo-500 bg-indigo-600/25 text-white shadow-lg shadow-indigo-500/20' : 'border-2 border-indigo-600 bg-indigo-50 text-indigo-900 shadow-md shadow-indigo-100'"
+                                    @else
+                                        :class="darkMode ? 'border border-slate-800 bg-slate-900/40 text-slate-400 hover:border-slate-700 hover:text-slate-200' : 'border border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:text-slate-900'"
+                                    @endif>
+                                    @if($isSel)
+                                        <span class="vp-roletick absolute top-2 right-2 w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center">
+                                            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path class="vp-tick" d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                                        </span>
+                                    @endif
+                                    <svg class="vp-roleicon w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{!! $rb['icon'] !!}</svg>
+                                    <span class="font-semibold">{{ $rb['label'] }}</span>
+                                </button>
+                            @endforeach
                         </div>
                     </div>
 
-                    {{-- ლამაზი ქართული ერორების ბლოკი სახელის და გვარის ველის ზემოთ --}}
                     @if ($errors->any())
                         <div class="vp-err flex items-start gap-3 rounded-2xl p-4 text-sm transition-colors border"
                              :class="darkMode ? 'bg-rose-950/60 border-rose-500/30 text-rose-200' : 'bg-rose-50 border-rose-200 text-rose-800'">
@@ -249,7 +249,7 @@
                 <div class="vp-step space-y-5" wire:key="step-2">
                     <div class="border rounded-2xl p-4 flex items-start space-x-3 transition-colors" :class="darkMode ? 'bg-indigo-950/30 border-indigo-500/20 text-indigo-200' : 'bg-indigo-50/70 border-indigo-100 text-indigo-900'">
                         <span class="vp-bot text-2xl">🤖</span>
-                        <p class="text-xs sm:text-sm leading-relaxed">მიუთითე სკოლის, რეპეტიტორისა და წრეების დღეები და საათები, რათა AI-მ დღის გეგმა ზუსტად გათვალოს. ყველაფრის შეცვლა მერე პროფილიდან შეგიძლია.</p>
+                        <p class="text-xs sm:text-sm leading-relaxed">მიუთითე სკოლის, რეპეტიტორის ან წრეების დღეები და საათები, რათა AI-მ დღის გეგმა ზუსტად გათვალოს. ყველაფრის შეცვლა მერე პროფილიდან შეგიძლია.</p>
                     </div>
 
                     @if ($errors->any())

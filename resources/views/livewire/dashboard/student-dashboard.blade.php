@@ -232,11 +232,20 @@
         .pd-row span { color: var(--muted); }
         .pd-link { color: var(--brand); font-weight: 600; font-size: .82rem; text-decoration: none; }
         .pd-link:hover { text-decoration: underline; }
+        .pd-admin-btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+            width: 100%; margin-top: .75rem; height: 2.5rem; padding: 0 .9rem;
+            border-radius: 12px; background: var(--brand-soft); color: var(--brand);
+            font-weight: 700; font-size: .84rem; text-decoration: none;
+            border: 1px solid transparent; transition: transform .12s, border-color .15s, filter .15s;
+        }
+        .pd-admin-btn:hover { border-color: var(--brand); transform: translateY(-1px); }
+        .pd-admin-btn:active { transform: scale(.98); }
         .pd-switch { -webkit-appearance: none; appearance: none; width: 2.9rem; height: 1.6rem; border-radius: 999px; background: rgba(148,163,184,.45); position: relative; flex-shrink: 0; transition: background-color .2s; }
         .pd-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 1.2rem; height: 1.2rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .2s; }
         .pd-switch:checked { background: var(--brand); }
         .pd-switch:checked::after { transform: translateX(1.3rem); }
-        .pd-switch:focus-visible, .pd-ibtn:focus-visible, .pd-pill:focus-visible, .pd-cell:focus-visible, .pd-slot:focus-visible, .pd-ev:focus-visible, .pd-wrow:focus-visible, .pd-seg button:focus-visible, .pd-titem:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+        .pd-switch:focus-visible, .pd-ibtn:focus-visible, .pd-pill:focus-visible, .pd-cell:focus-visible, .pd-slot:focus-visible, .pd-ev:focus-visible, .pd-wrow:focus-visible, .pd-seg button:focus-visible, .pd-titem:focus-visible, .pd-admin-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
         /* ---------- დავალებების სია ლაივ პროგრეს-ბარებით ---------- */
         .pd-tasklist { display: flex; flex-direction: column; gap: .65rem; max-height: 22rem; overflow-y: auto; padding-right: 2px; }
@@ -569,10 +578,7 @@
                 <div class="pd-card pd-pad">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.4rem">
                         <div class="pd-h" style="margin:0">ჩემი რეჟიმი</div>
-                        <div style="display:flex;gap:.75rem;align-items:center">
-                            <a href="{{ route('analytics') }}" class="pd-link">AI ანალიზი</a>
-                            <a href="/profile" class="pd-link">შეცვლა</a>
-                        </div>
+                        <a href="/profile" class="pd-link">შეცვლა</a>
                     </div>
                     <div class="pd-row"><span>მეცადინეობა დღეში</span><b>{{ $profile->avg_study_hours_per_day ?? 2 }} სთ</b></div>
                     <div class="pd-row"><span>ერთ საგანზე</span><b>{{ $profile->avg_minutes_per_subject ?? 45 }} წთ</b></div>
@@ -588,6 +594,20 @@
                         <input type="checkbox" wire:model="pushEnabled" onchange="togglePushAlarm(this)" class="pd-switch" aria-label="მაღვიძარას ჩართვა">
                     </label>
                     <button type="button" wire:click="sendTestPush" onclick="vopiNotify('იგზავნება სატესტო შეტყობინება...', 'loading', 'შეტყობინების ტესტი')" wire:loading.attr="disabled" wire:target="sendTestPush" class="pd-link" style="margin-top:.8rem">შეტყობინების ტესტი</button>
+                </div>
+
+                <div class="pd-card pd-pad">
+                    <div class="pd-h" style="margin-bottom:.25rem">დახმარება</div>
+                    <p class="pd-hint">კითხვა გაქვს ან ხარვეზი შენიშნე?</p>
+                    <a href="https://www.facebook.com/messages/t/865395110001790"
+                       data-app-url="fb-messenger://user-thread/865395110001790"
+                       onclick="return openMessengerApp(this)"
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       class="pd-admin-btn">
+                        {!! $ic($I['chat'], 'pd-ic') !!}
+                        <span>დაუკავშირდი ადმინს</span>
+                    </a>
                 </div>
             </aside>
         </div>
@@ -823,6 +843,27 @@
 
     {{-- სკრიპტები --}}
     <script>
+        function openMessengerApp(link) {
+            const webUrl = link.getAttribute('href');
+            const appUrl = link.getAttribute('data-app-url');
+            const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+
+            if (!isMobile || !appUrl) {
+                return true;
+            }
+
+            const startedAt = Date.now();
+            window.location.href = appUrl;
+
+            setTimeout(() => {
+                if (!document.hidden && Date.now() - startedAt < 1600) {
+                    window.open(webUrl, '_blank', 'noopener,noreferrer');
+                }
+            }, 900);
+
+            return false;
+        }
+
         function vopiNotify(message, type = 'info', title = null) {
             const titles = {
                 info: 'შეტყობინება',
@@ -1007,7 +1048,7 @@
                         }
                         const due = e <= now && !rec.done && (!rec.snooze || rec.snooze <= now);
                         if (due && !this.cur) {
-                            this.cur = { id: a.id, title: a.title, description: a.description, time: hm(a.start) + '–' + hm(a.end) };
+                            this.cur = { id: a.id, title: a.title, description: a.description, time: hm(a.start) + '–' + hm(a.end), recurring: !!a.recurring };
                             this.ring();
                             this.notify(this.cur);
                             break;
@@ -1016,10 +1057,12 @@
                 },
                 answer(done) {
                     if (!this.cur) return;
-                    const id = this.cur.id, st = load();
-                    st[id] = Object.assign(st[id] || {}, { done: true }); save(st);
+                    const item = this.cur, st = load();
+                    st[item.id] = Object.assign(st[item.id] || {}, { done: true }); save(st);
                     this.quiet(); this.cur = null;
-                    this.$wire.resolveAlarm(id, done);
+                    if (!item.recurring) {
+                        this.$wire.resolveAlarm(item.id, done);
+                    }
                 },
                 snooze() {
                     if (!this.cur) return;

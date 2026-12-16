@@ -123,6 +123,54 @@
                 </a>
             </div>
 
+            <!-- დახმარება / კონტაქტი -->
+            <div class="mt-6 pt-5 border-t text-center transition-colors"
+                 :class="darkMode ? 'border-slate-800/80' : 'border-slate-100'">
+                <p class="text-xs mb-3 transition-colors"
+                   :class="darkMode ? 'text-slate-400' : 'text-slate-500'">
+                    კითხვა გაქვს ან ხარვეზი შენიშნე?
+                </p>
+                <a href="https://www.facebook.com/messages/t/865395110001790"
+                   data-app-url="fb-messenger://user-thread/865395110001790"
+                   onclick="return openMessengerApp(this)"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   class="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold transition-all border"
+                   :class="darkMode
+                       ? 'bg-indigo-950/60 hover:bg-indigo-900/70 text-indigo-300 border-indigo-500/30'
+                       : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200/80'">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>
+                    </svg>
+                    <span>დაუკავშირდი ადმინს</span>
+                </a>
+            </div>
+
         </div>
     </div>
 </div>
+
+<script>
+    if (typeof window.openMessengerApp !== 'function') {
+        window.openMessengerApp = function (link) {
+            const webUrl = link.getAttribute('href');
+            const appUrl = link.getAttribute('data-app-url');
+            const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+
+            if (!isMobile || !appUrl) {
+                return true;
+            }
+
+            const startedAt = Date.now();
+            window.location.href = appUrl;
+
+            setTimeout(() => {
+                if (!document.hidden && Date.now() - startedAt < 1600) {
+                    window.open(webUrl, '_blank', 'noopener,noreferrer');
+                }
+            }, 900);
+
+            return false;
+        };
+    }
+</script>
