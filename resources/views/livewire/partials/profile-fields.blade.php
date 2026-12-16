@@ -156,7 +156,7 @@
     @endif
 </div>
 
-{{-- წრეები / ჰობი (არასავალდებულო) --}}
+{{-- წრეები / ჰობი --}}
 <div class="border-t pt-4" :class="darkMode ? 'border-slate-800' : 'border-slate-100'">
     <div class="flex items-center justify-between mb-3">
         <label class="inline-flex items-center gap-3 cursor-pointer select-none">
@@ -167,7 +167,7 @@
                     <svg class="w-4 h-4 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>
                     </svg>
-                    წრეები / ჰობი <span class="font-normal opacity-75">(არასავალდებულო)</span>
+                    წრეები / ჰობი <span class="font-normal opacity-75"></span>
                 </span>
             </span>
         </label>
