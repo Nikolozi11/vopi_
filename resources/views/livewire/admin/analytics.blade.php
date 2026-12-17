@@ -236,7 +236,7 @@
             <div>
                 <h1 class="ad-title">სჭირდებათ თუ არა Vopi?</h1>
                 <p class="ad-sub">
-                    მარტივი დაკვირვება პროტოტიპზე ({{ $range }} დღის ჭრილში): იყენებენ თუ არა ადამიანები საქმეების დასაგეგმად და ბრუნდებიან თუ არა.
+                    მარტივი დაკვირვება პროტოტიპზე ({{ $range }} დღის ჭრილში): მთავარი აქცენტი დამატებულ დავალებებსა და აქტივობაზეა.
                     @if($since)
                         · მოვლენების ჩაწერა: <b>{{ $since->day }} {{ $months[$since->month - 1] }}</b>-დან.
                     @endif
@@ -291,27 +291,27 @@
 
         <div class="ad-grid ad-g4 ad-sec">
             <div class="ad-card ad-kpi">
-                <span>რეალურად იყენებს ({{ $range }}დ)</span>
-                <b class="{{ $summary['realNeedPct'] >= 40 ? 'good' : 'warn' }}">{{ $summary['realNeedPct'] }}% <span style="font-size:.92rem">({{ $summary['realNeedCount'] }}/{{ $summary['totalUsers'] }})</span></b>
-                <p class="ad-explain">ვინც ბოლო {{ $range }} დღეში შექმნა დავალება ან მიწერა AI-ს და თან 2+ დღეს აქტიური იყო, ან დავალება შეასრულა / Push ჩართო.</p>
+                <span>აქტიური მომხმარებელი ({{ $range }}დ)</span>
+                <b class="{{ $summary['realNeedPct'] >= 30 ? 'good' : 'warn' }}">{{ $summary['realNeedPct'] }}% <span style="font-size:.92rem">({{ $summary['realNeedCount'] }}/{{ $summary['totalUsers'] }})</span></b>
+                <p class="ad-explain">ვინც დაამატა დავალება, გამოიყენა AI, აქტიური იყო ან ჩართო პროფილი/Push.</p>
             </div>
 
             <div class="ad-card ad-kpi">
-                <span>საქმე შექმნა ({{ $range }}დ)</span>
-                <b class="{{ $summary['activationPct'] >= 50 ? 'good' : 'warn' }}">{{ $summary['activationPct'] }}%</b>
-                <p class="ad-explain">სულ მომხმარებლებიდან რამდენმა შექმნა მინიმუმ 1 დავალება ბოლო {{ $range }} დღეში.</p>
+                <span>დავალება დაამატა ({{ $range }}დ)</span>
+                <b class="{{ $summary['activationPct'] >= 30 ? 'good' : 'warn' }}">{{ $summary['activationPct'] }}%</b>
+                <p class="ad-explain">მომხმარებელთა წილი, ვინც ბოლო {{ $range }} დღეში დავალება დაამატა (სულ დამატებულია: {{ $summary['tasksTotal'] }}).</p>
             </div>
 
             <div class="ad-card ad-kpi">
-                <span>2+ დღე აქტიური ({{ $range }}დ)</span>
-                <b class="{{ $summary['returnPct'] >= 35 ? 'good' : 'warn' }}">{{ $summary['returnPct'] }}%</b>
-                <p class="ad-explain">მინიმუმ 2 სხვადასხვა დღეს აქტიური მონაწილეები ბოლო {{ $range }} დღეში.</p>
+                <span>აქტიური დღეები ({{ $range }}დ)</span>
+                <b class="{{ $summary['returnPct'] >= 30 ? 'good' : 'warn' }}">{{ $summary['returnPct'] }}%</b>
+                <p class="ad-explain">მომხმარებლები, რომლებიც {{ $range }} დღის პერიოდში აქტიურად იყენებდნენ პლატფორმას.</p>
             </div>
 
             <div class="ad-card ad-kpi">
-                <span>დავალებების შესრულება ({{ $range }}დ)</span>
-                <b class="{{ $summary['completionPct'] >= 50 ? 'good' : 'warn' }}">{{ $summary['completionPct'] }}%</b>
-                <p class="ad-explain">შესრულებული დავალებების წილი ({{ $summary['completedTasks'] }} შესრულდა; სულ ბაზაში: {{ $summary['completedTasks'] }}/{{ $summary['tasksTotal'] }}, {{ $range }}დ-ში ახალი: {{ $summary['tasksRange'] }}).</p>
+                <span>დამატების ინტენსივობა ({{ $range }}დ)</span>
+                <b class="{{ $summary['completionPct'] >= 30 ? 'good' : 'warn' }}">{{ $summary['completionPct'] }}%</b>
+                <p class="ad-explain">ახალი დამატებული დავალებები: <b>{{ $summary['tasksRange'] }}</b> (სულ ბაზაში: {{ $summary['tasksTotal'] }}; შესრულებული: {{ $summary['completedTasks'] }}).</p>
             </div>
         </div>
 
@@ -368,7 +368,7 @@
                     • AI ანალიტიკით ({{ $range }}დ) ისარგებლა <b>{{ $summary['analyticsPct'] }}%</b>-მა ({{ $summary['analyticsUsersCount'] }}/{{ $summary['totalUsers'] }}) ·
                     • სასწავლო დღეები მითითებული აქვს <b>{{ $summary['schoolDaysPct'] }}%</b>-ს ·
                     • AI დავალებების წილი ({{ $range }}დ): <b>{{ $summary['aiSharePct'] }}%</b> ({{ $summary['aiMessages'] }} AI შეტყობინება) ·
-                    • 4+ დღე აქტიური ({{ $range }}დ): <b>{{ $summary['habitPct'] }}%</b>.
+                    • 2+ დღე აქტიური ({{ $range }}დ): <b>{{ $summary['habitPct'] }}%</b>.
                 </p>
             </div>
 
@@ -389,8 +389,8 @@
                     <span>{{ $labelsDays[count($labelsDays) - 1] ?? '' }}</span>
                 </div>
 
-                <h3 class="ad-h" style="margin-top:1.15rem">ახალი დავალებები დღეების მიხედვით ({{ $range }} დღე)</h3>
-                <p class="ad-explain">თუ ბარები რეგულარულად ჩნდება, ესე იგი ხალხი ყოველდღიურ საქმეებს აქ გეგმავს.</p>
+                <h3 class="ad-h" style="margin-top:1.15rem">დამატებული დავალებები დღეების მიხედვით ({{ $range }} დღე)</h3>
+                <p class="ad-explain">დამატებული საქმეების დინამიკა დღეების მიხედვით — მთავარი მაჩვენებელი იმისა, რომ საქმეები იგეგმება.</p>
                 {!! $bars(array_column($series, 'tasks'), $labelsDays, 'c') !!}
                 <div class="ad-axis">
                     <span>{{ $labelsDays[0] ?? '' }}</span>
@@ -411,8 +411,7 @@
                 <input type="search" class="ad-search" wire:model.live.debounce.250ms="search" placeholder="მოძებნე სახელით ან მეილით...">
                 @foreach([
                     'all' => 'ყველა',
-                    'real_need' => 'რეალურად იყენებს',
-                    'tried_once' => 'მხოლოდ მოსინჯა',
+                    'real_need' => 'აქტიური / იყენებს',
                     'inactive' => 'უმოქმედოა',
                 ] as $key => $label)
                     <button type="button" wire:click="setFilter('{{ $key }}')" class="ad-chip {{ $filter === $key ? 'on' : '' }}">{{ $label }}</button>
@@ -423,10 +422,10 @@
                 <span class="ad-email">დალაგება:</span>
                 @foreach([
                     'need_score' => 'აქტიურობით',
-                    'tasks' => 'დავალებებით',
-                    'done' => 'შესრულებულით',
+                    'tasks' => 'დამატებულით',
                     'days' => 'დღეებით',
                     'last' => 'ბოლო ვიზიტით',
+                    'done' => 'შესრულებულით',
                 ] as $sKey => $sLabel)
                     <button type="button" wire:click="setSort('{{ $sKey }}')" class="ad-chip {{ $sort === $sKey ? 'on' : '' }}">{{ $sLabel }}</button>
                 @endforeach
@@ -438,8 +437,8 @@
                         <tr>
                             <th>მონაწილე</th>
                             <th>როლი</th>
-                            <th>შეფასება</th>
-                            <th class="n">დავალება</th>
+                            <th>სტატუსი</th>
+                            <th class="n">დამატებული</th>
                             <th class="n">შესრულდა</th>
                             <th class="n">აქტიური დღე</th>
                             <th>ბოლო აქტივობა</th>
@@ -454,8 +453,8 @@
                                 </td>
                                 <td><span class="ad-role-pill {{ $r['role'] }}">{{ $r['role_label'] }}</span></td>
                                 <td><span class="ad-badge-pill {{ $r['status_type'] }}">{{ $r['status_label'] }}</span></td>
-                                <td class="n">{{ $r['tasks'] }}</td>
-                                <td class="n">{{ $r['done'] }}</td>
+                                <td class="n"><b>{{ $r['tasks'] }}</b></td>
+                                <td class="n ad-email">{{ $r['done'] }}</td>
                                 <td class="n">{{ $r['days'] }}</td>
                                 <td>{{ $ago($r['last']) }}</td>
                             </tr>

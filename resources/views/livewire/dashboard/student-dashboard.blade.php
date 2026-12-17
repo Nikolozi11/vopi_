@@ -106,7 +106,6 @@
         .pd-pill { height: 2.5rem; padding: 0 1rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; font-size: .85rem; color: var(--ink); transition: all .15s ease; }
         .pd-pill:hover { border-color: var(--brand); }
 
-        /* უფრო გამოსაჩენი AI ანალიტიკის ღილაკი */
         .pd-pill-link {
             display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
             text-decoration: none; font-weight: 700;
@@ -417,6 +416,9 @@
                     <div class="pd-month">
                         @foreach($month as $wi => $weekRow)
                             @foreach($weekRow as $c)
+                                @php
+                                    $monthEntries = $c['entries'] ?? [];
+                                @endphp
                                 <button type="button" wire:key="m-{{ $c['key'] }}" wire:click="openDay('{{ $c['key'] }}')"
                                         class="pd-cell {{ $c['inMonth'] ? '' : 'dim' }} {{ $c['today'] ? 'today' : '' }}"
                                         aria-label="{{ $c['num'] }} {{ $months[(int) substr($c['key'], 5, 2) - 1] }}, დავალებები: {{ $c['count'] }}">
@@ -424,13 +426,13 @@
 
                                     @if($c['count'])
                                         <span class="pd-dots">
-                                            @foreach($c['tasks']->take(6) as $t)
-                                                <i class="pd-dot k-{{ $kind[$t->type] ?? 'task' }} {{ $t->is_completed ? 'done' : '' }}"></i>
+                                            @foreach(array_slice($monthEntries, 0, 6) as $en)
+                                                <i class="pd-dot k-{{ $kind[$en['kind']] ?? 'task' }} {{ $en['done'] ? 'done' : '' }}"></i>
                                             @endforeach
                                         </span>
                                         <span class="pd-chips">
-                                            @foreach($c['tasks']->take(3) as $t)
-                                                <span class="pd-chip k-{{ $kind[$t->type] ?? 'task' }} {{ $t->is_completed ? 'done' : '' }}">{{ $t->start_time->format('H:i') }} {{ $t->title }}</span>
+                                            @foreach(array_slice($monthEntries, 0, 3) as $en)
+                                                <span class="pd-chip k-{{ $kind[$en['kind']] ?? 'task' }} {{ $en['done'] ? 'done' : '' }}">{{ $en['time'] }} {{ $en['title'] }}</span>
                                             @endforeach
                                             @if($c['count'] > 3)<span class="pd-more">+{{ $c['count'] - 3 }} კიდევ</span>@endif
                                         </span>
@@ -515,6 +517,24 @@
                                                width: calc(100% / {{ $e['lanes'] }} - 4px);">
                                     <b>{{ $t->title }}</b>
                                     <small>{{ $t->start_time->format('H:i') }}–{{ $t->end_time->format('H:i') }}@if($t->description) · {{ $t->description }}@endif</small>
+                                </button>
+                            @endforeach
+
+                            @foreach(($day['virtualEvents'] ?? []) as $ve)
+                                @php
+                                    $vStart = substr((string) $ve['start_time'], 0, 5);
+                                    $vEnd = substr((string) $ve['end_time'], 0, 5);
+                                @endphp
+                                <button type="button"
+                                        wire:key="ve-{{ $ve['rule_id'] }}-{{ $ve['occurrence_date'] }}"
+                                        wire:click="materializeVirtual({{ (int) $ve['rule_id'] }}, '{{ $ve['occurrence_date'] }}')"
+                                        class="pd-ev k-{{ $kind[$ve['type']] ?? 'activity' }} {{ ($ve['em'] - $ve['sm']) < 40 ? 'short' : '' }}"
+                                        style="top: calc(var(--hh) * {{ ($ve['sm'] - $day['hStart'] * 60) / 60 }});
+                                               height: calc(var(--hh) * {{ max(0.5, ($ve['em'] - $ve['sm']) / 60) }} - 2px);
+                                               left: calc({{ $ve['lane'] }} / {{ $ve['lanes'] }} * 100% + 2px);
+                                               width: calc(100% / {{ $ve['lanes'] }} - 4px);">
+                                    <b>{{ $ve['title'] }}</b>
+                                    <small>{{ $vStart }}–{{ $vEnd }}@if(!empty($ve['description'])) · {{ $ve['description'] }}@endif</small>
                                 </button>
                             @endforeach
 
@@ -1202,3 +1222,4 @@
         }
     </script>
 </div>
+```[cite: 8]

@@ -2,6 +2,9 @@
 
 namespace App\Livewire\Concerns;
 
+use Illuminate\Support\Facades\Validator as ValidatorFacade;
+use Illuminate\Validation\Validator;
+
 /**
  * Register-ისა და პროფილის გვერდის საერთო ლოგიკა:
  * რეპეტიტორები / წრეები კვირის დღეებითა და საათებით, სკოლის საათები (ერთიანი ან დღეების მიხედვით).
@@ -182,17 +185,151 @@ trait ManagesProfileForm
     protected function profileMessages(): array
     {
         return [
-            'school_end_time.after' => 'სკოლის დასრულება დაწყების შემდეგ უნდა იყოს.',
-            'school_day_times.*.end.after' => 'დასრულება დაწყების შემდეგ უნდა იყოს.',
-            'tutors.*.schedule.*.end.after' => 'დასრულება დაწყების შემდეგ უნდა იყოს.',
-            'activities.*.schedule.*.end.after' => 'დასრულება დაწყების შემდეგ უნდა იყოს.',
-            '*.date_format' => 'არასწორი დროის ფორმატი.',
+            'school_end_time.after' => 'სკოლის დასრულების დრო დაწყების დროზე გვიან უნდა იყოს.',
+            'school_day_times.*.end.after' => 'დასრულების დრო დაწყების დროზე გვიან უნდა იყოს.',
+            'tutors.*.schedule.*.end.after' => 'რეპეტიტორის დასრულების დრო დაწყების დროზე გვიან უნდა იყოს.',
+            'activities.*.schedule.*.end.after' => 'წრის ან ჰობის დასრულების დრო დაწყების დროზე გვიან უნდა იყოს.',
+            '*.date_format' => 'დროის ფორმატი არასწორია (გამოიყენეთ HH:MM).',
         ];
     }
 
     protected function validateProfile(): void
     {
         $this->validate($this->profileRules(), $this->profileMessages());
+
+        $validator = ValidatorFacade::make([], []);
+        $validator->after(function (Validator $v): void {
+            $this->checkScheduleOverlaps($v);
+        });
+        $validator->validate();
+    }
+
+    protected function checkScheduleOverlaps(Validator $validator): void
+    {
+        $dayNames = [
+            1 => 'ორშაბათს',
+            2 => 'სამშაბათს',
+            3 => 'ოთხშაბათს',
+            4 => 'ხუთშაბათს',
+            5 => 'პარასკევს',
+            6 => 'შაბათს',
+            7 => 'კვირას',
+        ];
+
+        /** @var array<int, array<int, array{field: string, start: int, end: int, label: string, range: string}>> $byDay */
+        $byDay = [];
+
+        $toMinutes = static function (string $hm): ?int {
+            if (! preg_match('/^(\d{2}):(\d{2})$/', substr($hm, 0, 5), $m)) {
+                return null;
+            }
+            $h = (int) $m[1];
+            $min = (int) $m[2];
+            if ($h > 23 || $min > 59) {
+                return null;
+            }
+
+            return $h * 60 + $min;
+        };
+
+        $formatRange = static function (int $startMin, int $endMin): string {
+            $sh = str_pad((string) intdiv($startMin, 60), 2, '0', STR_PAD_LEFT);
+            $sm = str_pad((string) ($startMin % 60), 2, '0', STR_PAD_LEFT);
+            $eh = str_pad((string) intdiv($endMin, 60), 2, '0', STR_PAD_LEFT);
+            $em = str_pad((string) ($endMin % 60), 2, '0', STR_PAD_LEFT);
+
+            return "{$sh}:{$sm}–{$eh}:{$em}";
+        };
+
+        if ($this->has_tutor) {
+            foreach ($this->tutors ?? [] as $i => $tutor) {
+                $subject = trim((string) ($tutor['subject'] ?? ''));
+                if ($subject === '') {
+                    continue;
+                }
+                foreach ($tutor['schedule'] ?? [] as $j => $slot) {
+                    $day = (int) ($slot['day'] ?? 0);
+                    $s = $toMinutes((string) ($slot['start'] ?? ''));
+                    $e = $toMinutes((string) ($slot['end'] ?? ''));
+                    if ($day < 1 || $day > 7 || $s === null || $e === null || $e <= $s) {
+                        continue;
+                    }
+                    $byDay[$day][] = [
+                        'field' => "tutors.$i.schedule.$j.start",
+                        'start' => $s,
+                        'end' => $e,
+                        'label' => "რეპეტიტორი ({$subject})",
+                        'range' => $formatRange($s, $e),
+                    ];
+                }
+            }
+        }
+
+        if ($this->has_activity) {
+            foreach ($this->activities ?? [] as $i => $act) {
+                $name = trim((string) ($act['name'] ?? ''));
+                if ($name === '') {
+                    continue;
+                }
+                foreach ($act['schedule'] ?? [] as $j => $slot) {
+                    $day = (int) ($slot['day'] ?? 0);
+                    $s = $toMinutes((string) ($slot['start'] ?? ''));
+                    $e = $toMinutes((string) ($slot['end'] ?? ''));
+                    if ($day < 1 || $day > 7 || $s === null || $e === null || $e <= $s) {
+                        continue;
+                    }
+                    $byDay[$day][] = [
+                        'field' => "activities.$i.schedule.$j.start",
+                        'start' => $s,
+                        'end' => $e,
+                        'label' => "წრე/ჰობი ({$name})",
+                        'range' => $formatRange($s, $e),
+                    ];
+                }
+            }
+        }
+
+        foreach (array_map('intval', $this->school_days ?? []) as $day) {
+            if ($this->custom_school_times) {
+                $s = $toMinutes((string) ($this->school_day_times[$day]['start'] ?? ''));
+                $e = $toMinutes((string) ($this->school_day_times[$day]['end'] ?? ''));
+            } else {
+                $s = $toMinutes((string) ($this->school_start_time ?? ''));
+                $e = $toMinutes((string) ($this->school_end_time ?? ''));
+            }
+
+            if ($s !== null && $e !== null && $e > $s) {
+                $byDay[$day][] = [
+                    'field' => $this->custom_school_times ? "school_day_times.$day.start" : 'school_start_time',
+                    'start' => $s,
+                    'end' => $e,
+                    'label' => 'სკოლა',
+                    'range' => $formatRange($s, $e),
+                ];
+            }
+        }
+
+        foreach ($byDay as $day => $intervals) {
+            $dayText = $dayNames[$day] ?? "დღე #{$day}";
+            $count = count($intervals);
+
+            for ($a = 0; $a < $count; $a++) {
+                for ($b = $a + 1; $b < $count; $b++) {
+                    $first = $intervals[$a];
+                    $second = $intervals[$b];
+
+                    if ($first['start'] < $second['end'] && $second['start'] < $first['end']) {
+                        $isExactMatch = $first['start'] === $second['start'] && $first['end'] === $second['end'];
+                        $relationText = $isExactMatch ? 'ემთხვევა' : 'ეკვეთება';
+
+                        $validator->errors()->add(
+                            $second['field'],
+                            "{$dayText} {$second['label']} ({$second['range']}) {$relationText} {$first['label']} ({$first['range']}) დროს."
+                        );
+                    }
+                }
+            }
+        }
     }
 
     protected function cleanSlots(array $slots): array

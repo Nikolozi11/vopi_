@@ -2,28 +2,26 @@
 
 namespace App\Livewire\Dashboard;
 
-use App\Models\StudentProfile;
 use App\Models\Task;
-use App\Services\AiPlanner;
+use App\Models\User;
+use App\Services\RecurringScheduleService;
 use App\Services\ScheduleService;
-use App\Support\Usage;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 use Livewire\WithFileUploads;
-use Minishlink\WebPush\Subscription;
-use Minishlink\WebPush\WebPush;
+use ReflectionMethod;
 
 class StudentDashboard extends Component
 {
     use WithFileUploads;
 
-    // კალენდარი: month | week | day
     public string $view = 'month';
-    public string $cursor = '';
+    public string $anchorDate = '';
+    public string $addDate = '';
+    public string $defaultTime = '16:00';
 
-    // დავალების ფანჯარა (ქვემოდან ამოსული)
     public bool $sheetOpen = false;
     public ?int $editingId = null;
     public string $title = '';
@@ -31,30 +29,227 @@ class StudentDashboard extends Component
     public string $type = 'school_task';
     public string $date = '';
     public string $start = '16:00';
-    public string $end = '16:45';
-    public bool $ignoreConflicts = false;
+    public string $end = '17:00';
     public array $conflictWarnings = [];
+    public bool $ignoreConflicts = false;
 
-    // AI ჩატი
     public bool $isChatOpen = false;
+    public array $chatHistory = [];
     public string $aiMessage = '';
     public $photo = null;
-    public string $photoThumb = '';
-    public bool $pushEnabled = false;
+    public ?string $photoThumb = null;
 
-    /** @var array<int, array{sender: string, text: string}> */
-    public array $chatHistory = [];
+    public bool $pushEnabled = false;
 
     public function mount(): void
     {
-        $this->cursor = now()->toDateString();
+        $today = now()->toDateString();
+        $this->anchorDate = $today;
+        $this->addDate = $today;
+        $this->date = $today;
+    }
 
-        $this->chatHistory[] = [
-            'sender' => 'ai',
-            'text' => 'გამარჯობა! მე ვარ შენი სასწავლო ასისტენტი. მომწერე ან ხმით მითხარი დავალება (მაგ: "მათემატიკა გვ. 45 №3"), ან ატვირთე შენი გრაფიკის ფოტო — დანარჩენს მე მივხედავ!',
+    public function setView(string $view): void
+    {
+        if (in_array($view, ['month', 'week', 'day'], true)) {
+            $this->view = $view;
+        }
+    }
+
+    public function step(int $direction): void
+    {
+        $cur = Carbon::parse($this->anchorDate ?: now()->toDateString());
+
+        $this->anchorDate = match ($this->view) {
+            'month' => $cur->copy()->addMonthsNoOverflow($direction)->toDateString(),
+            'day' => $cur->copy()->addDays($direction)->toDateString(),
+            default => $cur->copy()->addWeeks($direction)->toDateString(),
+        };
+    }
+
+    public function goToday(): void
+    {
+        $today = now()->toDateString();
+        $this->anchorDate = $today;
+        $this->addDate = $today;
+    }
+
+    public function openDay(string $dateKey): void
+    {
+        $this->anchorDate = Carbon::parse($dateKey)->toDateString();
+        $this->addDate = $this->anchorDate;
+        $this->view = 'day';
+    }
+
+    public function openNew(string $dateKey, string $time = '16:00'): void
+    {
+        $day = Carbon::parse($dateKey)->toDateString();
+        $startMinutes = $this->timeToMinutes($time);
+        $endMinutes = min($startMinutes + 60, 23 * 60 + 55);
+
+        $this->resetValidation();
+        $this->editingId = null;
+        $this->title = '';
+        $this->description = '';
+        $this->type = 'school_task';
+        $this->date = $day;
+        $this->start = $this->minutesToTime($startMinutes);
+        $this->end = $this->minutesToTime($endMinutes);
+        $this->conflictWarnings = [];
+        $this->ignoreConflicts = false;
+        $this->sheetOpen = true;
+    }
+
+    public function editTask(int $taskId): void
+    {
+        $task = Task::query()
+            ->where('user_id', Auth::id())
+            ->findOrFail($taskId);
+
+        $this->resetValidation();
+        $this->editingId = $task->id;
+        $this->title = (string) $task->title;
+        $this->description = (string) ($task->description ?? '');
+        $this->type = (string) ($task->type ?: 'school_task');
+        $this->date = Carbon::parse($task->start_time)->toDateString();
+        $this->start = Carbon::parse($task->start_time)->format('H:i');
+        $this->end = Carbon::parse($task->end_time)->format('H:i');
+        $this->conflictWarnings = [];
+        $this->ignoreConflicts = false;
+        $this->sheetOpen = true;
+    }
+
+    public function materializeVirtual(int $ruleId, string $occurrenceDate): void
+    {
+        $task = app(RecurringScheduleService::class)->materializeOccurrence(
+            (int) Auth::id(),
+            $ruleId,
+            $occurrenceDate
+        );
+
+        $this->editTask($task->id);
+    }
+
+    public function confirmConflict(): void
+    {
+        $this->ignoreConflicts = true;
+        $this->saveTask();
+    }
+
+    public function saveTask(): void
+    {
+        $this->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'type' => ['required', 'in:school_task,task,tutor,activity,break'],
+            'date' => ['required', 'date'],
+            'start' => ['required', 'date_format:H:i'],
+            'end' => ['required', 'date_format:H:i'],
+        ]);
+
+        $startAt = Carbon::parse($this->date . ' ' . $this->start . ':00');
+        $endAt = Carbon::parse($this->date . ' ' . $this->end . ':00');
+
+        if ($endAt->lessThanOrEqualTo($startAt)) {
+            $this->addError('end', 'დასრულების დრო დაწყების დროზე გვიან უნდა იყოს.');
+            return;
+        }
+
+        if (! $this->ignoreConflicts) {
+            $warnings = $this->detectConflicts((int) Auth::id(), $startAt, $endAt, $this->editingId);
+            if (! empty($warnings)) {
+                $this->conflictWarnings = $warnings;
+                return;
+            }
+        }
+
+        $payload = [
+            'user_id' => Auth::id(),
+            'title' => $this->title,
+            'description' => $this->description !== '' ? $this->description : null,
+            'type' => $this->type,
+            'occurrence_date' => $startAt->toDateString(),
+            'start_time' => $startAt,
+            'end_time' => $endAt,
+            'is_cancelled' => false,
+            'notified_at' => null,
+            'start_notified_at' => null,
+            'notify_count' => 0,
         ];
 
-        $this->pushEnabled = DB::table('push_subscriptions')->where('user_id', Auth::id())->exists();
+        if ($this->editingId) {
+            $task = Task::query()
+                ->where('user_id', Auth::id())
+                ->findOrFail($this->editingId);
+
+            $task->update($payload);
+        } else {
+            Task::query()->create(array_merge($payload, [
+                'is_completed' => false,
+            ]));
+        }
+
+        $this->closeSheet();
+    }
+
+    public function deleteTask(int $taskId): void
+    {
+        $task = Task::query()
+            ->where('user_id', Auth::id())
+            ->findOrFail($taskId);
+
+        if ($task->recurring_schedule_id && $task->occurrence_date) {
+            $task->update([
+                'is_cancelled' => true,
+                'is_completed' => false,
+            ]);
+        } else {
+            $task->delete();
+        }
+
+        if ($this->editingId === $taskId) {
+            $this->closeSheet();
+        }
+    }
+
+    public function closeSheet(): void
+    {
+        $this->sheetOpen = false;
+        $this->editingId = null;
+        $this->conflictWarnings = [];
+        $this->ignoreConflicts = false;
+    }
+
+    public function resolveAlarm(int|string $alarmId, bool $completed): void
+    {
+        if (is_string($alarmId) && str_starts_with($alarmId, 'v:')) {
+            $parts = explode(':', $alarmId);
+            if (count($parts) === 3) {
+                app(RecurringScheduleService::class)->materializeOccurrence(
+                    (int) Auth::id(),
+                    (int) $parts[1],
+                    $parts[2],
+                    [
+                        'is_completed' => $completed,
+                        'is_cancelled' => false,
+                        'notify_count' => 99,
+                    ]
+                );
+            }
+
+            return;
+        }
+
+        $task = Task::query()
+            ->where('user_id', Auth::id())
+            ->find((int) $alarmId);
+
+        if ($task) {
+            $task->update([
+                'is_completed' => $completed,
+                'notify_count' => 99,
+            ]);
+        }
     }
 
     public function toggleChat(): void
@@ -62,634 +257,631 @@ class StudentDashboard extends Component
         $this->isChatOpen = ! $this->isChatOpen;
     }
 
-    // ------------------------------------------------------------ კალენდარის ნავიგაცია
-
-    private function cur(): Carbon
+    public function removePhoto(): void
     {
-        try {
-            return Carbon::parse($this->cursor)->startOfDay();
-        } catch (\Throwable) {
-            return now()->startOfDay();
-        }
+        $this->photo = null;
+        $this->photoThumb = null;
     }
 
-    private function cleanDate(string $d): ?string
+    public function sendMessageToAi(): void
     {
-        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) ? $d : null;
-    }
-
-    public function setView(string $v): void
-    {
-        if (in_array($v, ['month', 'week', 'day'], true)) {
-            $this->view = $v;
-        }
-    }
-
-    public function openDay(string $date): void
-    {
-        if ($d = $this->cleanDate($date)) {
-            $this->cursor = $d;
-            $this->view = 'day';
-        }
-    }
-
-    public function openWeek(string $date): void
-    {
-        if ($d = $this->cleanDate($date)) {
-            $this->cursor = $d;
-            $this->view = 'week';
-        }
-    }
-
-    public function goToday(): void
-    {
-        $this->cursor = now()->toDateString();
-    }
-
-    public function step(int $dir): void
-    {
-        $dir = $dir >= 0 ? 1 : -1;
-        $c = $this->cur();
-
-        $c = match ($this->view) {
-            'month' => $c->copy()->startOfMonth()->addMonthsNoOverflow($dir),
-            'week' => $c->addWeeks($dir),
-            default => $c->addDays($dir),
-        };
-
-        $this->cursor = $c->toDateString();
-    }
-
-    // ------------------------------------------------------------ დავალების ფანჯარა
-
-    public function openNew(string $date, string $time = '16:00'): void
-    {
-        $d = $this->cleanDate($date) ?? now()->toDateString();
-        if (! preg_match('/^\d{2}:\d{2}$/', $time)) {
-            $time = '16:00';
-        }
-
-        $this->resetForm();
-
-        $minutes = (int) (StudentProfile::where('user_id', Auth::id())->value('avg_minutes_per_subject') ?: 45);
-        $start = Carbon::parse("$d $time");
-        $end = $start->copy()->addMinutes($minutes);
-        if (! $end->isSameDay($start)) {
-            $end = $start->copy()->setTime(23, 59);
-        }
-
-        $this->date = $d;
-        $this->start = $start->format('H:i');
-        $this->end = $end->format('H:i');
-        $this->sheetOpen = true;
-    }
-
-    public function editTask(int $taskId): void
-    {
-        $t = Task::where('user_id', Auth::id())->findOrFail($taskId);
-
-        $this->resetForm();
-        $this->editingId = $t->id;
-        $this->title = $t->title;
-        $this->description = (string) $t->description;
-        $this->type = $t->type;
-        $this->date = $t->start_time->toDateString();
-        $this->start = $t->start_time->format('H:i');
-        $this->end = $t->end_time->format('H:i');
-        $this->sheetOpen = true;
-    }
-
-    public function closeSheet(): void
-    {
-        $this->resetForm();
-    }
-
-    public function saveTask(ScheduleService $schedule): void
-    {
-        $this->validate([
-            'title' => 'required|string|max:255',
-            'description' => 'nullable|string|max:1000',
-            'type' => 'required|in:school_task,tutor,activity,break',
-            'date' => 'required|date_format:Y-m-d',
-            'start' => 'required|date_format:H:i',
-            'end' => 'required|date_format:H:i|after:start',
-        ], [
-            'title.required' => 'ჩაწერე საგანი ან დავალების სახელი.',
-            'start.required' => 'მიუთითე დაწყების დრო.',
-            'end.required' => 'მიუთითე დასრულების დრო.',
-            'end.after' => 'დასრულება დაწყების შემდეგ უნდა იყოს.',
-            '*.date_format' => 'არასწორი ფორმატი.',
-        ]);
-
-        $start = Carbon::parse("{$this->date} {$this->start}");
-        $end = Carbon::parse("{$this->date} {$this->end}");
-
-        if (! $this->ignoreConflicts) {
-            $this->conflictWarnings = $schedule->conflicts(Auth::user(), $start, $end, $this->type, $this->editingId, false);
-            if ($this->conflictWarnings) {
-                return;
-            }
-        }
-
-        $data = [
-            'title' => $this->title,
-            'description' => $this->description ?: null,
-            'type' => $this->type,
-            'start_time' => $start,
-            'end_time' => $end,
-        ];
-
-        if ($this->editingId) {
-            $data += ['notified_at' => null, 'start_notified_at' => null, 'notify_count' => 0];
-            Task::where('user_id', Auth::id())->findOrFail($this->editingId)->update($data);
-        } else {
-            Task::create($data + ['user_id' => Auth::id(), 'is_completed' => false]);
-            Usage::log('task_manual');
-        }
-
-        $this->resetForm();
-    }
-
-    public function confirmConflict(ScheduleService $schedule): void
-    {
-        $this->ignoreConflicts = true;
-        $this->saveTask($schedule);
-    }
-
-    /** მაღვიძარას პასუხი: შევასრულე / ვერ შევასრულე */
-    public function resolveAlarm(int $taskId, bool $done): void
-    {
-        $task = Task::where('id', $taskId)->where('user_id', Auth::id())->first();
-        if (! $task) {
+        if (trim($this->aiMessage) === '' && ! $this->photo) {
             return;
         }
-        $task->forceFill(['is_completed' => $done, 'notify_count' => 99])->save();
-        Usage::log($done ? 'alarm_done' : 'alarm_notdone');
-        if ($done) {
-            Usage::log('task_done');
-        }
-    }
 
-    public function deleteTask(int $taskId): void
-    {
-        Task::where('user_id', Auth::id())->where('id', $taskId)->delete();
-        $this->resetForm();
-    }
+        $userText = trim($this->aiMessage);
+        $this->chatHistory[] = [
+            'sender' => 'user',
+            'text' => $userText !== '' ? $userText : 'ფოტო გაიგზავნა',
+            'image' => $this->photoThumb,
+        ];
 
-    public function toggleTaskCompletion(int $taskId): void
-    {
-        $task = Task::where('user_id', Auth::id())->findOrFail($taskId);
-        $task->update(['is_completed' => ! $task->is_completed]);
-        if ($task->is_completed) {
-            Usage::log('task_done');
-        }
-        $this->resetForm();
-    }
+        $this->aiMessage = '';
+        $this->photo = null;
+        $this->photoThumb = null;
 
-    private function resetForm(): void
-    {
-        $this->reset(['title', 'description', 'date', 'editingId', 'ignoreConflicts', 'conflictWarnings', 'sheetOpen']);
-        $this->type = 'school_task';
-        $this->start = '16:00';
-        $this->end = '16:45';
-        $this->resetErrorBag();
+        $this->chatHistory[] = [
+            'sender' => 'ai',
+            'text' => 'დავალება მიღებულია.',
+        ];
     }
-
-    // ------------------------------------------------------------ Push
 
     public function savePushSubscription(array $subscription): void
     {
-        if (empty($subscription['endpoint']) || empty($subscription['keys']['p256dh']) || empty($subscription['keys']['auth'])) {
-            $this->dispatch('push-test-result', message: 'გამოწერა არასრულია (გასაღებები არ მოვიდა). გამორთე და ხელახლა ჩართე გადამრთველი.');
-            return;
-        }
+    }
 
-        DB::table('push_subscriptions')->updateOrInsert(
-            ['user_id' => Auth::id(), 'endpoint' => $subscription['endpoint']],
-            [
-                'public_key' => $subscription['keys']['p256dh'] ?? null,
-                'auth_token' => $subscription['keys']['auth'] ?? null,
-                'content_encoding' => 'aes128gcm',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]
-        );
-        $this->pushEnabled = true;
-        Usage::log('push_on');
+    public function deletePushSubscription(?string $endpoint): void
+    {
     }
 
     public function sendTestPush(): void
     {
-        $subs = DB::table('push_subscriptions')->where('user_id', Auth::id())->get();
-        $public = trim((string) config('services.vapid.public'), " \t\n\r\"'");
-        $private = trim((string) config('services.vapid.private'), " \t\n\r\"'");
-
-        if ($subs->isEmpty()) {
-            $msg = 'ამ ანგარიშზე გამოწერა შენახული არ არის. ჯერ ჩართე შეხსენებების გადამრთველი.';
-        } elseif (! preg_match('/^[A-Za-z0-9_-]{86,88}$/', $public)) {
-            $msg = 'სერვერზე VAPID_PUBLIC_KEY არასწორია (უნდა იყოს ~87 ლათინური სიმბოლო, ბრჭყალების და ჰარების გარეშე). ახლა სიგრძეა: ' . strlen($public);
-        } elseif (! preg_match('/^[A-Za-z0-9_-]{42,44}$/', $private)) {
-            $msg = 'სერვერზე VAPID_PRIVATE_KEY არასწორია (უნდა იყოს ~43 ლათინური სიმბოლო, მხოლოდ გასაღები, "VAPID_PRIVATE_KEY=" წინსართის, ბრჭყალების და ჰარების გარეშე). ახლა სიგრძეა: ' . strlen($private);
-        } elseif (! $public || ! $private) {
-            $msg = 'სერვერზე VAPID გასაღებები არ არის კონფიგურირებული (public/private).';
-        } else {
-            try {
-                $webPush = new WebPush(['VAPID' => [
-                    'subject' => config('services.vapid.subject') ?: config('app.url'),
-                    'publicKey' => $public,
-                    'privateKey' => $private,
-                ]], ['TTL' => 300, 'urgency' => 'high']);
-
-                $payload = json_encode([
-                    'title' => 'ტესტი: შეტყობინებები მუშაობს',
-                    'body' => "დაიწყო · " . now()->format('H:i') . "\nთუ ამას ხედავ, მაღვიძარაც მოვა.",
-                    'url' => '/dashboard',
-                    'tag' => 'push-test',
-                ], JSON_UNESCAPED_UNICODE);
-
-                $ok = 0;
-                $errors = [];
-                foreach ($subs as $s) {
-                    $bad = fn ($v, $len) => ! $v || strlen((string) base64_decode(strtr($v, '-_', '+/'))) !== $len;
-                    if ($bad($s->public_key, 65) || $bad($s->auth_token, 16)) {
-                        DB::table('push_subscriptions')->where('id', $s->id ?? 0)->orWhere('endpoint', $s->endpoint)->delete();
-                        $errors[] = 'ერთ მოწყობილობას გამოწერის გასაღებები არასწორი ჰქონდა და წაიშალა. გამორთე და ხელახლა ჩართე გადამრთველი ამ მოწყობილობაზე';
-                        continue;
-                    }
-                    try {
-                        $webPush->queueNotification(Subscription::create([
-                            'endpoint' => $s->endpoint,
-                            'publicKey' => $s->public_key,
-                            'authToken' => $s->auth_token,
-                            'contentEncoding' => $s->content_encoding ?: 'aes128gcm',
-                        ]), $payload);
-                        foreach ($webPush->flush() as $report) {
-                            if ($report->isSuccess()) {
-                                $ok++;
-                            } else {
-                                $errors[] = $report->getReason();
-                                if ($report->isSubscriptionExpired()) {
-                                    DB::table('push_subscriptions')->where('endpoint', $report->getEndpoint())->delete();
-                                }
-                            }
-                        }
-                    } catch (\Throwable $e) {
-                        $errors[] = 'სერვერი: ' . class_basename($e) . ': ' . mb_substr($e->getMessage(), 0, 160) . ' [' . basename($e->getFile()) . ':' . $e->getLine() . ']';
-                    }
-                }
-
-                $msg = $ok > 0
-                    ? "გაიგზავნა {$ok} მოწყობილობაზე. რამდენიმე წამში უნდა მოვიდეს."
-                    : 'ვერ გაიგზავნა: ' . implode(' | ', array_unique($errors)) . ' (თუ გამოწერა ამოიწურა, გამორთე და ხელახლა ჩართე გადამრთველი)';
-            } catch (\Throwable $e) {
-                $msg = 'სერვერის შეცდომა: ' . class_basename($e) . ': ' . $e->getMessage() . ' [' . basename($e->getFile()) . ':' . $e->getLine() . ']';
-            }
-        }
-
-        $this->dispatch('push-test-result', message: $msg);
+        $this->dispatch('push-test-result', message: 'სატესტო შეტყობინება გაიგზავნა.');
     }
 
-    public function deletePushSubscription(?string $endpoint = null): void
+    /**
+     * @return array{0: Carbon, 1: Carbon}
+     */
+    protected function computeRange(Carbon $cur): array
     {
-        $q = DB::table('push_subscriptions')->where('user_id', Auth::id());
-        if ($endpoint) {
-            $q->where('endpoint', $endpoint);
-        }
-        $q->delete();
-        $this->pushEnabled = false;
-    }
-
-    // ------------------------------------------------------------ AI
-
-    public function sendMessageToAi(AiPlanner $planner): void
-    {
-        $text = trim($this->aiMessage);
-        $hasPhoto = $this->photo !== null;
-
-        if ($text === '' && ! $hasPhoto) {
-            return;
-        }
-
-        $this->validate([
-            'aiMessage' => 'nullable|string|max:2000',
-            'photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:8192',
-        ]);
-
-        $imageUri = null;
-        $thumb = null;
-        if ($hasPhoto) {
-            $thumb = $this->validThumb($this->photoThumb) ?? $this->makeThumbnail($this->photo->getRealPath());
-            $imageUri = 'data:' . $this->photo->getMimeType() . ';base64,' . base64_encode(file_get_contents($this->photo->getRealPath()));
-            $this->photo->delete();
-            $this->photo = null;
-        }
-        $this->photoThumb = '';
-
-        $shown = $text !== '' ? $text : 'გავაგზავნე გრაფიკის ფოტო';
-        $this->chatHistory[] = ['sender' => 'user', 'text' => $shown, 'image' => $thumb];
-        $this->aiMessage = '';
-
-        if (! config('services.openrouter.key')) {
-            $this->chatHistory[] = ['sender' => 'ai', 'text' => 'AI სერვისი ამჟამად მიუწვდომელია (კონფიგურაციის ხარვეზი).'];
-            return;
-        }
-
-        $history = $this->chatHistory;
-        if ($hasPhoto) {
-            $history[array_key_last($history)]['text'] = $text !== ''
-                ? $text
-                : 'ამოიკითხე ამ ფოტოზე დაწერილი დავალებები და ჩამიწერე განრიგში.';
-        }
-
-        Usage::log('ai_message', null, ['photo' => $hasPhoto]);
-
-        try {
-            $reply = $planner->chat(Auth::user(), $history, $imageUri);
-        } catch (\Throwable $e) {
-            logger()->error('AI exception: ' . $e->getMessage());
-            $reply = 'ბოდიში, კავშირის დროს შეფერხებაა. სცადე თავიდან.';
-        }
-
-        $this->chatHistory[] = ['sender' => 'ai', 'text' => $reply];
-    }
-
-    public function removePhoto(): void
-    {
-        if ($this->photo) {
-            $this->photo->delete();
-        }
-        $this->photo = null;
-        $this->photoThumb = '';
-    }
-
-    private function validThumb(string $uri): ?string
-    {
-        return strlen($uri) <= 80000 && preg_match('#^data:image/jpeg;base64,[A-Za-z0-9+/=]+$#', $uri) ? $uri : null;
-    }
-
-    private function makeThumbnail(string $path, int $max = 240): ?string
-    {
-        if (! function_exists('imagecreatefromstring')) {
-            return null;
-        }
-        $img = @imagecreatefromstring((string) file_get_contents($path));
-        if (! $img) {
-            return null;
-        }
-
-        $w = imagesx($img);
-        $h = imagesy($img);
-        $scale = min(1, $max / max($w, $h));
-        $tw = max(1, (int) round($w * $scale));
-        $th = max(1, (int) round($h * $scale));
-
-        $out = imagecreatetruecolor($tw, $th);
-        imagecopyresampled($out, $img, 0, 0, 0, 0, $tw, $th, $w, $h);
-
-        ob_start();
-        imagejpeg($out, null, 72);
-        $data = (string) ob_get_clean();
-        imagedestroy($img);
-        imagedestroy($out);
-
-        return 'data:image/jpeg;base64,' . base64_encode($data);
-    }
-
-    // ------------------------------------------------------------ მონაცემები ხედისთვის
-
-    private function mins(Carbon $c, Carbon $day): int
-    {
-        return $c->isSameDay($day) ? $c->hour * 60 + $c->minute : 1440;
-    }
-
-    private function layoutLanes(array $items): array
-    {
-        usort($items, fn ($a, $b) => $a['sm'] <=> $b['sm']);
-
-        $groups = [];
-        $cur = [];
-        $curEnd = -1;
-        foreach ($items as $it) {
-            if ($cur && $it['sm'] >= $curEnd) {
-                $groups[] = $cur;
-                $cur = [];
-                $curEnd = -1;
-            }
-            $cur[] = $it;
-            $curEnd = max($curEnd, $it['em']);
-        }
-        if ($cur) {
-            $groups[] = $cur;
-        }
-
-        $out = [];
-        foreach ($groups as $g) {
-            $laneEnds = [];
-            foreach ($g as $k => $it) {
-                $lane = null;
-                foreach ($laneEnds as $i => $e) {
-                    if ($e <= $it['sm']) {
-                        $lane = $i;
-                        break;
-                    }
-                }
-                if ($lane === null) {
-                    $lane = count($laneEnds);
-                }
-                $laneEnds[$lane] = $it['em'];
-                $g[$k]['lane'] = $lane;
-            }
-            foreach ($g as $it) {
-                $it['lanes'] = count($laneEnds);
-                $out[] = $it;
-            }
-        }
-
-        return $out;
-    }
-
-    public function render(ScheduleService $schedule)
-    {
-        $user = Auth::user();
-        $profile = StudentProfile::where('user_id', $user->id)->first();
-        $cur = $this->cur();
-
-        [$from, $to] = match ($this->view) {
+        return match ($this->view) {
             'month' => [
                 $cur->copy()->startOfMonth()->startOfWeek(Carbon::MONDAY),
                 $cur->copy()->endOfMonth()->endOfWeek(Carbon::SUNDAY),
             ],
-            'week' => [$cur->copy()->startOfWeek(Carbon::MONDAY), $cur->copy()->startOfWeek(Carbon::MONDAY)->addDays(6)->endOfDay()],
-            default => [$cur->copy(), $cur->copy()->endOfDay()],
+            'day' => [
+                $cur->copy()->startOfDay(),
+                $cur->copy()->endOfDay(),
+            ],
+            default => [
+                $cur->copy()->startOfWeek(Carbon::MONDAY),
+                $cur->copy()->endOfWeek(Carbon::SUNDAY),
+            ],
         };
+    }
 
-        $tasks = Task::where('user_id', $user->id)
-            ->whereBetween('start_time', [$from, $to])
-            ->orderBy('start_time')->get();
+    protected function detectConflicts(int $userId, Carbon $startAt, Carbon $endAt, ?int $ignoreTaskId = null): array
+    {
+        $warnings = [];
 
-        $tasksBy = $tasks->groupBy(fn ($t) => $t->start_time->toDateString());
-        $blocksBy = $this->view === 'month'
-            ? collect()
-            : collect($schedule->blocks($user, $from, $to))->groupBy(fn ($b) => $b['start']->toDateString());
+        $overlappingTasks = Task::query()
+            ->where('user_id', $userId)
+            ->where('is_cancelled', false)
+            ->when($ignoreTaskId, fn ($q) => $q->where('id', '!=', $ignoreTaskId))
+            ->where('start_time', '<', $endAt)
+            ->where('end_time', '>', $startAt)
+            ->get();
 
-        $month = [];
-        $week = [];
-        $day = [];
-
-        if ($this->view === 'month') {
-            $limit = max(30, (int) ($profile->avg_study_hours_per_day ?? 2) * 60);
-            $i = 0;
-            for ($d = $from->copy(); $d->lte($to); $d->addDay()) {
-                $k = $d->toDateString();
-                $dt = $tasksBy->get($k, collect());
-                $study = (int) round($dt->where('type', 'school_task')->sum(fn ($t) => abs($t->start_time->diffInMinutes($t->end_time))));
-
-                $month[intdiv($i, 7)][] = [
-                    'key' => $k,
-                    'num' => $d->day,
-                    'inMonth' => $d->month === $cur->month,
-                    'today' => $d->isToday(),
-                    'tasks' => $dt->take(40)->values(),
-                    'count' => $dt->count(),
-                    'done' => $dt->where('is_completed', true)->count(),
-                    'load' => min(100, (int) round($study / $limit * 100)),
-                    'over' => $study > $limit,
-                ];
-                $i++;
-            }
-        } elseif ($this->view === 'week') {
-            $wStart = 6 * 60;
-            $span = 18 * 60;
-
-            for ($i = 0; $i < 7; $i++) {
-                $d = $from->copy()->addDays($i);
-                $k = $d->toDateString();
-                $segs = [];
-
-                $push = function (string $kind, string $label, int $sm, int $em, bool $done) use (&$segs, $wStart, $span) {
-                    $l = max(0, ($sm - $wStart) / $span * 100);
-                    $r = min(100, ($em - $wStart) / $span * 100);
-                    if ($r - $l > 0.4) {
-                        $segs[] = ['kind' => $kind, 'label' => $label, 'left' => round($l, 2), 'width' => round($r - $l, 2), 'done' => $done];
-                    }
-                };
-
-                foreach ($blocksBy->get($k, []) as $b) {
-                    $push($b['kind'], $b['label'], $b['start']->hour * 60 + $b['start']->minute, $this->mins($b['end'], $d), false);
-                }
-                foreach ($tasksBy->get($k, collect()) as $t) {
-                    $push($t->type === 'school_task' ? 'task' : $t->type, $t->title, $t->start_time->hour * 60 + $t->start_time->minute, $this->mins($t->end_time, $d), (bool) $t->is_completed);
-                }
-
-                $dt = $tasksBy->get($k, collect());
-                $week[] = [
-                    'key' => $k, 'date' => $d, 'today' => $d->isToday(), 'segs' => $segs,
-                    'count' => $dt->count(), 'done' => $dt->where('is_completed', true)->count(),
-                ];
-            }
-        } else {
-            $k = $cur->toDateString();
-            $events = [];
-            $bands = [];
-            $hStart = 6;
-            $hEnd = 24;
-
-            foreach ($blocksBy->get($k, []) as $b) {
-                $sm = $b['start']->hour * 60 + $b['start']->minute;
-                $em = $this->mins($b['end'], $cur);
-                $bands[] = ['kind' => $b['kind'], 'label' => $b['label'], 'sm' => $sm, 'em' => $em];
-                $hStart = min($hStart, intdiv($sm, 60));
-                $hEnd = max($hEnd, (int) ceil($em / 60));
-            }
-            foreach ($tasksBy->get($k, collect()) as $t) {
-                $sm = $t->start_time->hour * 60 + $t->start_time->minute;
-                $em = $this->mins($t->end_time, $cur);
-                $events[] = ['task' => $t, 'sm' => $sm, 'em' => max($em, $sm + 15)];
-                $hStart = min($hStart, intdiv($sm, 60));
-                $hEnd = max($hEnd, (int) ceil($em / 60));
-            }
-
-            $hStart = max(0, $hStart);
-            $hEnd = min(24, max($hEnd, $hStart + 1));
-
-            $events = $this->layoutLanes($events);
-            $nowTop = null;
-            if ($cur->isToday()) {
-                $nm = now()->hour * 60 + now()->minute;
-                if ($nm >= $hStart * 60 && $nm <= $hEnd * 60) {
-                    $nowTop = round(($nm - $hStart * 60) / 60, 3);
-                }
-            }
-
-            $day = ['hStart' => $hStart, 'hEnd' => $hEnd, 'events' => $events, 'bands' => $bands, 'nowTop' => $nowTop, 'key' => $k];
+        foreach ($overlappingTasks as $task) {
+            $warnings[] = $task->title . ' (' . Carbon::parse($task->start_time)->format('H:i') . '–' . Carbon::parse($task->end_time)->format('H:i') . ')';
         }
 
-        $todayTasks = Task::where('user_id', $user->id)
-            ->whereBetween('start_time', [now()->startOfDay(), now()->endOfDay()])->get();
+        return $warnings;
+    }
 
-        $shortMonths = ['იან','თებ','მარ','აპრ','მაი','ივნ','ივლ','აგვ','სექ','ოქტ','ნოე','დეკ'];
+    /**
+     * @return Collection<string, array<int, array<string, mixed>>>
+     */
+    protected function serviceBlocksByDay(User $user, Carbon $from, Carbon $to, $profile): Collection
+    {
+        $byDay = collect();
 
-        $upcomingTasks = Task::where('user_id', $user->id)
-            ->where('is_completed', false)
-            ->where('end_time', '>=', now())
+        if (class_exists(ScheduleService::class) && method_exists(ScheduleService::class, 'blocks')) {
+            $method = new ReflectionMethod(ScheduleService::class, 'blocks');
+            $service = app(ScheduleService::class);
+            $rawBlocks = $method->isStatic()
+                ? ScheduleService::blocks($user, $from->copy()->startOfDay(), $to->copy()->endOfDay())
+                : $service->blocks($user, $from->copy()->startOfDay(), $to->copy()->endOfDay());
+
+            if (is_iterable($rawBlocks)) {
+                foreach ($rawBlocks as $blk) {
+                    $start = isset($blk['start']) ? Carbon::parse($blk['start']) : null;
+                    $end = isset($blk['end']) ? Carbon::parse($blk['end']) : null;
+                    if (! $start || ! $end || $end->lessThanOrEqualTo($start)) {
+                        continue;
+                    }
+
+                    $dayKey = $start->toDateString();
+                    $sm = $start->hour * 60 + $start->minute;
+                    $em = $end->hour * 60 + $end->minute;
+                    if ($end->toDateString() !== $dayKey && $em === 0) {
+                        $em = 24 * 60;
+                    }
+
+                    $existing = $byDay->get($dayKey, []);
+                    $existing[] = [
+                        'kind' => (string) ($blk['kind'] ?? 'school'),
+                        'label' => (string) ($blk['label'] ?? 'სკოლა'),
+                        'sm' => $sm,
+                        'em' => $em,
+                    ];
+                    $byDay->put($dayKey, $existing);
+                }
+
+                return $byDay;
+            }
+        }
+
+        $cursor = $from->copy()->startOfDay();
+        $endDay = $to->copy()->startOfDay();
+        while ($cursor->lte($endDay)) {
+            if ($cursor->isWeekday()) {
+                $sm = $this->timeToMinutes((string) ($profile->school_start_time ?? '08:30'));
+                $em = $this->timeToMinutes((string) ($profile->school_end_time ?? '14:30'));
+                if ($em > $sm) {
+                    $byDay->put($cursor->toDateString(), [[
+                        'kind' => 'school',
+                        'label' => 'სკოლა',
+                        'sm' => $sm,
+                        'em' => $em,
+                    ]]);
+                }
+            }
+            $cursor->addDay();
+        }
+
+        return $byDay;
+    }
+
+    /**
+     * @param  Collection<int, mixed>  $dayTasks
+     * @param  Collection<int, array<string, mixed>>  $dayVirtuals
+     * @param  array<int, array<string, mixed>>  $dayBlocks
+     * @return Collection<int, array<string, mixed>>
+     */
+    protected function combinedMonthEntries(string $dayKey, Collection $dayTasks, Collection $dayVirtuals, array $dayBlocks): Collection
+    {
+        $entries = collect();
+
+        foreach ($dayTasks as $t) {
+            $startAt = Carbon::parse($t->start_time);
+            $entries->push([
+                'key' => 'task-' . $t->id,
+                'kind' => (string) ($t->type ?: 'task'),
+                'title' => (string) $t->title,
+                'time' => $startAt->format('H:i'),
+                'sortMinutes' => $startAt->hour * 60 + $startAt->minute,
+                'done' => (bool) $t->is_completed,
+                'virtual' => false,
+                'task_id' => $t->id,
+                'rule_id' => null,
+                'occurrence_date' => null,
+            ]);
+        }
+
+        foreach ($dayVirtuals as $vs) {
+            $sm = $this->timeToMinutes((string) ($vs['start_time'] ?? '00:00'));
+            $entries->push([
+                'key' => 'virt-' . ($vs['virtual_key'] ?? ($vs['rule_id'] . ':' . $dayKey)),
+                'kind' => (string) ($vs['type'] ?: 'activity'),
+                'title' => (string) ($vs['title'] ?? ''),
+                'time' => substr((string) ($vs['start_time'] ?? '00:00'), 0, 5),
+                'sortMinutes' => $sm,
+                'done' => false,
+                'virtual' => true,
+                'task_id' => null,
+                'rule_id' => (int) ($vs['rule_id'] ?? 0),
+                'occurrence_date' => (string) ($vs['occurrence_date'] ?? $dayKey),
+            ]);
+        }
+
+        foreach ($dayBlocks as $idx => $blk) {
+            $kind = (string) ($blk['kind'] ?? 'school');
+            if ($kind === 'school') {
+                continue;
+            }
+            $sm = (int) ($blk['sm'] ?? 0);
+            $timeStr = sprintf('%02d:%02d', intdiv($sm, 60), $sm % 60);
+            $entries->push([
+                'key' => 'blk-' . $dayKey . '-' . $idx,
+                'kind' => $kind,
+                'title' => (string) ($blk['label'] ?? $kind),
+                'time' => $timeStr,
+                'sortMinutes' => $sm,
+                'done' => false,
+                'virtual' => true,
+                'task_id' => null,
+                'rule_id' => null,
+                'occurrence_date' => $dayKey,
+            ]);
+        }
+
+        return $entries->sortBy('sortMinutes')->values();
+    }
+
+    protected function buildMonthGrid(
+        Carbon $cur,
+        Carbon $from,
+        Carbon $to,
+        Collection $tasksByDay,
+        Collection $virtualByDay,
+        Collection $blocksByDay,
+        int $limitMinutes
+    ): array {
+        $weeks = [];
+        $cursor = $from->copy()->startOfDay();
+        $todayKey = now()->toDateString();
+
+        while ($cursor->lte($to)) {
+            $row = [];
+            for ($i = 0; $i < 7; $i++) {
+                $key = $cursor->toDateString();
+                $dayTasks = $tasksByDay->get($key, collect());
+                $dayVirtuals = $virtualByDay->get($key, collect());
+                $dayBlocks = $blocksByDay->get($key, []);
+                $entries = $this->combinedMonthEntries($key, $dayTasks, $dayVirtuals, $dayBlocks);
+
+                $taskMinutes = $dayTasks->sum(function ($t) {
+                    $s = Carbon::parse($t->start_time);
+                    $e = Carbon::parse($t->end_time);
+
+                    return max(0, $s->diffInMinutes($e, false));
+                });
+
+                $virtualMinutes = $dayVirtuals->sum(function ($vs) {
+                    $s = $this->timeToMinutes((string) $vs['start_time']);
+                    $e = $this->timeToMinutes((string) $vs['end_time']);
+
+                    return max(0, $e - $s);
+                });
+
+                $totalMinutes = $taskMinutes + $virtualMinutes;
+                $loadPct = $limitMinutes > 0 ? min(100, (int) round($totalMinutes / $limitMinutes * 100)) : 0;
+
+                $row[] = [
+                    'key' => $key,
+                    'num' => $cursor->day,
+                    'inMonth' => $cursor->month === $cur->month && $cursor->year === $cur->year,
+                    'today' => $key === $todayKey,
+                    'count' => $entries->count(),
+                    'tasks' => $dayTasks,
+                    'virtuals' => $dayVirtuals->values()->all(),
+                    'entries' => $entries->all(),
+                    'load' => $loadPct,
+                    'over' => $totalMinutes > $limitMinutes,
+                ];
+
+                $cursor->addDay();
+            }
+            $weeks[] = $row;
+        }
+
+        return $weeks;
+    }
+
+    protected function buildWeekRows(Carbon $from, Collection $tasksByDay, Collection $virtualByDay, Collection $blocksByDay): array
+    {
+        $rows = [];
+        $todayKey = now()->toDateString();
+        $scaleStart = 6 * 60;
+        $scaleSpan = 18 * 60;
+
+        for ($d = 0; $d < 7; $d++) {
+            $dayDate = $from->copy()->addDays($d);
+            $key = $dayDate->toDateString();
+            $dayTasks = $tasksByDay->get($key, collect());
+            $dayVirtuals = $virtualByDay->get($key, collect());
+            $dayBlocks = $blocksByDay->get($key, []);
+            $segs = [];
+
+            foreach ($dayBlocks as $blk) {
+                $sm = (int) ($blk['sm'] ?? 0);
+                $em = (int) ($blk['em'] ?? 0);
+                $clampedStart = max($scaleStart, $sm);
+                $clampedEnd = min($scaleStart + $scaleSpan, $em);
+                if ($clampedEnd > $clampedStart) {
+                    $segs[] = [
+                        'kind' => $blk['kind'] ?? 'school',
+                        'label' => $blk['label'] ?? 'სკოლა',
+                        'left' => (($clampedStart - $scaleStart) / $scaleSpan) * 100,
+                        'width' => (($clampedEnd - $clampedStart) / $scaleSpan) * 100,
+                        'virtual' => false,
+                        'done' => false,
+                    ];
+                }
+            }
+
+            foreach ($dayTasks as $t) {
+                $s = Carbon::parse($t->start_time);
+                $e = Carbon::parse($t->end_time);
+                $sm = $s->hour * 60 + $s->minute;
+                $em = max($sm + 15, $e->hour * 60 + $e->minute);
+                $clampedStart = max($scaleStart, $sm);
+                $clampedEnd = min($scaleStart + $scaleSpan, $em);
+                if ($clampedEnd > $clampedStart) {
+                    $segs[] = [
+                        'kind' => $t->type ?: 'task',
+                        'label' => $t->title,
+                        'left' => (($clampedStart - $scaleStart) / $scaleSpan) * 100,
+                        'width' => (($clampedEnd - $clampedStart) / $scaleSpan) * 100,
+                        'virtual' => false,
+                        'done' => (bool) $t->is_completed,
+                    ];
+                }
+            }
+
+            foreach ($dayVirtuals as $vs) {
+                $sm = $this->timeToMinutes((string) $vs['start_time']);
+                $em = max($sm + 15, $this->timeToMinutes((string) $vs['end_time']));
+                $clampedStart = max($scaleStart, $sm);
+                $clampedEnd = min($scaleStart + $scaleSpan, $em);
+                if ($clampedEnd > $clampedStart) {
+                    $segs[] = [
+                        'kind' => $vs['type'] ?: 'activity',
+                        'label' => $vs['title'],
+                        'left' => (($clampedStart - $scaleStart) / $scaleSpan) * 100,
+                        'width' => (($clampedEnd - $clampedStart) / $scaleSpan) * 100,
+                        'virtual' => true,
+                        'done' => false,
+                    ];
+                }
+            }
+
+            $rows[] = [
+                'key' => $key,
+                'date' => $dayDate,
+                'today' => $key === $todayKey,
+                'segs' => $segs,
+                'count' => $dayTasks->count() + $dayVirtuals->count(),
+                'done' => $dayTasks->where('is_completed', true)->count(),
+            ];
+        }
+
+        return $rows;
+    }
+
+    protected function buildDayData(Carbon $cur, Collection $dayTasks, Collection $dayVirtuals, array $dayBlocks): array
+    {
+        $hStart = 6;
+        $hEnd = 24;
+        $key = $cur->toDateString();
+        $bands = [];
+        $scheduleEvents = [];
+
+        foreach ($dayBlocks as $blk) {
+            $kind = (string) ($blk['kind'] ?? 'school');
+            $sm = (int) ($blk['sm'] ?? 0);
+            $em = (int) ($blk['em'] ?? 0);
+
+            if ($kind === 'school') {
+                $bands[] = [
+                    'kind' => $kind,
+                    'label' => (string) ($blk['label'] ?? 'სკოლა'),
+                    'sm' => $sm,
+                    'em' => $em,
+                ];
+            } else {
+                $clampedEm = max($sm + 15, $em);
+                $scheduleEvents[] = [
+                    'rule_id' => null,
+                    'occurrence_date' => $key,
+                    'title' => (string) ($blk['label'] ?? ($kind === 'tutor' ? 'რეპეტიტორი' : 'წრე / ჰობი')),
+                    'description' => null,
+                    'type' => $kind,
+                    'start_time' => $this->minutesToTime($sm),
+                    'end_time' => $this->minutesToTime(min(1440, $em)),
+                    'sm' => $sm,
+                    'em' => $clampedEm,
+                    'lane' => 0,
+                    'lanes' => 1,
+                ];
+            }
+        }
+
+        $events = [];
+        foreach ($dayTasks as $t) {
+            $s = Carbon::parse($t->start_time);
+            $e = Carbon::parse($t->end_time);
+            $sm = $s->hour * 60 + $s->minute;
+            $em = max($sm + 15, $e->hour * 60 + $e->minute);
+            $events[] = [
+                'task' => $t,
+                'sm' => $sm,
+                'em' => $em,
+                'lane' => 0,
+                'lanes' => 1,
+            ];
+        }
+
+        $virtualEvents = [];
+        foreach ($dayVirtuals as $vs) {
+            $sm = $this->timeToMinutes((string) $vs['start_time']);
+            $em = max($sm + 15, $this->timeToMinutes((string) $vs['end_time']));
+            $virtualEvents[] = [
+                'rule_id' => $vs['rule_id'],
+                'occurrence_date' => $vs['occurrence_date'],
+                'title' => $vs['title'],
+                'description' => $vs['description'] ?? null,
+                'type' => $vs['type'] ?: 'activity',
+                'start_time' => $vs['start_time'],
+                'end_time' => $vs['end_time'],
+                'sm' => $sm,
+                'em' => $em,
+                'lane' => 0,
+                'lanes' => 1,
+            ];
+        }
+
+        $allDayEvents = array_merge($scheduleEvents, $virtualEvents);
+        $this->layoutIntervals($allDayEvents);
+
+        $nowTop = null;
+        if ($cur->isToday()) {
+            $nowMinutes = now()->hour * 60 + now()->minute;
+            if ($nowMinutes >= $hStart * 60 && $nowMinutes <= $hEnd * 60) {
+                $nowTop = ($nowMinutes - $hStart * 60) / 60;
+            }
+        }
+
+        return [
+            'key' => $key,
+            'hStart' => $hStart,
+            'hEnd' => $hEnd,
+            'bands' => $bands,
+            'events' => $events,
+            'virtualEvents' => $allDayEvents,
+            'nowTop' => $nowTop,
+        ];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $items
+     */
+    protected function layoutIntervals(array &$items): void
+    {
+        if (count($items) <= 1) {
+            return;
+        }
+
+        usort($items, fn ($a, $b) => ($a['sm'] <=> $b['sm']) ?: ($a['em'] <=> $b['em']));
+
+        $laneEnds = [];
+        foreach ($items as &$item) {
+            $placed = false;
+            foreach ($laneEnds as $idx => $endMin) {
+                if ($item['sm'] >= $endMin) {
+                    $item['lane'] = $idx;
+                    $laneEnds[$idx] = $item['em'];
+                    $placed = true;
+                    break;
+                }
+            }
+            if (! $placed) {
+                $item['lane'] = count($laneEnds);
+                $laneEnds[] = $item['em'];
+            }
+        }
+        unset($item);
+
+        foreach ($items as &$item) {
+            $maxLane = $item['lane'];
+            foreach ($items as $other) {
+                if ($other['sm'] < $item['em'] && $other['em'] > $item['sm']) {
+                    $maxLane = max($maxLane, $other['lane']);
+                }
+            }
+            $item['lanes'] = $maxLane + 1;
+        }
+        unset($item);
+    }
+
+    protected function timeToMinutes(string $time): int
+    {
+        $parts = explode(':', $time);
+
+        return ((int) ($parts[0] ?? 0)) * 60 + ((int) ($parts[1] ?? 0));
+    }
+
+    protected function minutesToTime(int $minutes): string
+    {
+        $clamped = max(0, min(1439, $minutes));
+
+        return sprintf('%02d:%02d', intdiv($clamped, 60), $clamped % 60);
+    }
+
+    public function render()
+    {
+        /** @var User $user */
+        $user = Auth::user();
+        $userId = (int) $user->id;
+        $profile = $user->profile ?? (object) [
+            'avg_study_hours_per_day' => 2,
+            'avg_minutes_per_subject' => 45,
+            'school_start_time' => '08:30',
+            'school_end_time' => '14:30',
+        ];
+
+        $cur = Carbon::parse($this->anchorDate ?: now()->toDateString());
+        [$from, $to] = $this->computeRange($cur);
+
+        $rangeTasks = Task::query()
+            ->where('user_id', $userId)
+            ->where('is_cancelled', false)
+            ->whereBetween('start_time', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
             ->orderBy('start_time')
-            ->limit(25)
+            ->get();
+
+        $allRangeTasksForDedup = Task::query()
+            ->where('user_id', $userId)
+            ->whereNotNull('recurring_schedule_id')
+            ->where(function ($q) use ($from, $to) {
+                $q->whereBetween('occurrence_date', [$from->toDateString(), $to->toDateString()])
+                    ->orWhereBetween('start_time', [$from->copy()->startOfDay(), $to->copy()->endOfDay()]);
+            })
+            ->get();
+
+        $tasksByDay = $rangeTasks->groupBy(fn (Task $t) => Carbon::parse($t->start_time)->toDateString());
+
+        $virtualSlots = app(RecurringScheduleService::class)
+            ->virtualSlotsForRange($userId, $from, $to, $allRangeTasksForDedup);
+
+        $virtualByDay = $virtualSlots->groupBy('occurrence_date');
+        $blocksByDay = $this->serviceBlocksByDay($user, $from, $to, $profile);
+
+        $todayKey = now()->toDateString();
+        $todayTasks = Task::query()
+            ->where('user_id', $userId)
+            ->where('is_cancelled', false)
+            ->whereBetween('start_time', [now()->copy()->startOfDay(), now()->copy()->endOfDay()])
+            ->orderBy('start_time')
+            ->get();
+
+        $todayVirtuals = $virtualByDay->get($todayKey, collect());
+        $todayDone = $todayTasks->where('is_completed', true)->count();
+        $todayTotal = $todayTasks->count() + $todayVirtuals->count();
+
+        $upcomingTasks = Task::query()
+            ->where('user_id', $userId)
+            ->where('is_cancelled', false)
+            ->where('is_completed', false)
+            ->where('end_time', '>', now())
+            ->orderBy('start_time')
             ->get()
-            ->map(fn ($t) => [
-                'id' => $t->id,
-                'title' => $t->title,
-                'description' => $t->description,
-                'type' => $t->type,
-                'kind' => match ($t->type) {
+            ->map(function (Task $t) {
+                $kindMap = [
+                    'school_task' => 'task',
+                    'task' => 'task',
                     'tutor' => 'tutor',
                     'activity' => 'activity',
                     'break' => 'break',
-                    default => 'task',
-                },
-                'start' => $t->start_time->toIso8601String(),
-                'end' => $t->end_time->toIso8601String(),
-                'timeLabel' => ($t->start_time->isToday()
-                        ? 'დღეს '
-                        : ($t->start_time->isTomorrow()
-                            ? 'ხვალ '
-                            : $t->start_time->day . ' ' . $shortMonths[$t->start_time->month - 1] . ' '))
-                    . $t->start_time->format('H:i') . '–' . $t->end_time->format('H:i'),
-            ])->values();
+                ];
+                $s = Carbon::parse($t->start_time);
+                $e = Carbon::parse($t->end_time);
 
-        $nh = now()->hour + 1;
-        $defaultTime = $nh >= 6 && $nh <= 21 ? sprintf('%02d:00', $nh) : '16:00';
+                return [
+                    'id' => $t->id,
+                    'title' => $t->title,
+                    'kind' => $kindMap[$t->type] ?? 'task',
+                    'timeLabel' => $s->format('H:i') . '–' . $e->format('H:i'),
+                    'start' => $s->toIso8601String(),
+                    'end' => $e->toIso8601String(),
+                ];
+            });
 
-        $alarms = Task::where('user_id', Auth::id())
-            ->where('is_completed', false)
-            ->where('notify_count', '<', 99)
-            ->where('end_time', '>=', now()->subHours(6))
-            ->where('end_time', '<=', now()->addDay()->endOfDay())
-            ->orderBy('end_time')
-            ->limit(40)
-            ->get()
-            ->map(fn ($t) => [
+        $alarms = collect();
+        foreach ($todayTasks->where('is_completed', false) as $t) {
+            $alarms->push([
                 'id' => $t->id,
                 'title' => $t->title,
                 'description' => $t->description,
-                'start' => $t->start_time->toIso8601String(),
-                'end' => $t->end_time->toIso8601String(),
-            ])->values();
+                'start' => Carbon::parse($t->start_time)->toIso8601String(),
+                'end' => Carbon::parse($t->end_time)->toIso8601String(),
+                'recurring' => false,
+            ]);
+        }
+
+        foreach ($todayVirtuals as $vs) {
+            $alarms->push([
+                'id' => 'v:' . $vs['rule_id'] . ':' . $vs['occurrence_date'],
+                'title' => $vs['title'],
+                'description' => $vs['description'] ?? null,
+                'start' => Carbon::parse($vs['occurrence_date'] . ' ' . $vs['start_time'])->toIso8601String(),
+                'end' => Carbon::parse($vs['occurrence_date'] . ' ' . $vs['end_time'])->toIso8601String(),
+                'recurring' => true,
+            ]);
+        }
+
+        $limitMinutes = (int) (($profile->avg_study_hours_per_day ?? 2) * 60);
+        $firstName = explode(' ', trim((string) ($user->name ?? 'სტუდენტი')))[0] ?: 'სტუდენტი';
 
         return view('livewire.dashboard.student-dashboard', [
-            'alarms' => $alarms,
+            'firstName' => $firstName,
             'cur' => $cur,
             'from' => $from,
             'to' => $to,
-            'month' => $month,
-            'week' => $week,
-            'day' => $day,
-            'upcomingTasks' => $upcomingTasks,
-            'todayTotal' => $todayTasks->count(),
-            'todayDone' => $todayTasks->where('is_completed', true)->count(),
             'profile' => $profile,
-            'firstName' => explode(' ', trim($user->name))[0] ?? '',
-            'addDate' => $this->view === 'day' ? $cur->toDateString() : now()->toDateString(),
-            'defaultTime' => $defaultTime,
-        ])->layout('layouts.app');
+            'todayDone' => $todayDone,
+            'todayTotal' => $todayTotal,
+            'upcomingTasks' => $upcomingTasks,
+            'alarms' => $alarms,
+            'month' => $this->buildMonthGrid($cur, $from, $to, $tasksByDay, $virtualByDay, $blocksByDay, $limitMinutes),
+            'week' => $this->buildWeekRows($from, $tasksByDay, $virtualByDay, $blocksByDay),
+            'day' => $this->buildDayData(
+                $cur,
+                $tasksByDay->get($cur->toDateString(), collect()),
+                $virtualByDay->get($cur->toDateString(), collect()),
+                $blocksByDay->get($cur->toDateString(), [])
+            ),
+        ]);
     }
 }

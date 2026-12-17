@@ -13,13 +13,13 @@ use Carbon\CarbonPeriod;
 class ScheduleService
 {
     public const DAYS = [
-        1 => 'mon',
-        2 => 'tue',
-        3 => 'wed',
-        4 => 'thu',
-        5 => 'fri',
-        6 => 'sat',
-        7 => 'sun',
+        1 => 'ორშაბათი',
+        2 => 'სამშაბათი',
+        3 => 'ოთხშაბათი',
+        4 => 'ხუთშაბათი',
+        5 => 'პარასკევი',
+        6 => 'შაბათი',
+        7 => 'კვირა',
     ];
 
     /**
@@ -34,9 +34,9 @@ class ScheduleService
         $activities = ExtracurricularActivity::where('user_id', $user->id)->get();
 
         $dayTimes = is_array($profile?->school_day_times) ? $profile->school_day_times : [];
-        $isCustom = ! empty($dayTimes['custom']);
+        $isCustom = (bool) ($profile?->custom_school_times ?? false) || ! empty($dayTimes['custom']);
 
-        $defaultStart = $this->normalizeTime($profile?->school_start_time, '09:00');
+        $defaultStart = $this->normalizeTime($profile?->school_start_time, '08:30');
         $defaultEnd = $this->normalizeTime($profile?->school_end_time, '14:30');
         $schoolDays = is_array($profile?->school_days) ? $profile->school_days : [1, 2, 3, 4, 5];
 
@@ -45,6 +45,7 @@ class ScheduleService
 
         foreach ($period as $day) {
             $isoDay = (int) $day->dayOfWeekIso; // 1 = Mon ... 7 = Sun
+            $carbonDow = (int) $day->dayOfWeek; // 0 = Sun ... 6 = Sat
             $dayKey = $this->dayKey($isoDay);
 
             // სკოლის ბლოკი
@@ -69,57 +70,43 @@ class ScheduleService
 
             // რეპეტიტორები
             foreach ($tutors as $tutor) {
-                if (! $this->matchesDay($tutor->days ?? $tutor->schedule_days ?? null, $isoDay, $dayKey)) {
-                    continue;
-                }
+                $label = (string) ($tutor->subject ?: $tutor->name ?: 'რეპეტიტორი');
+                foreach ($this->extractSlots($tutor, $isoDay, $carbonDow, $dayKey) as [$tStartStr, $tEndStr]) {
+                    $tStart = Carbon::parse($day->toDateString() . ' ' . $tStartStr);
+                    $tEnd = Carbon::parse($day->toDateString() . ' ' . $tEndStr);
+                    if ($tEnd->lte($tStart)) {
+                        $tEnd->addDay();
+                    }
 
-                $tStartStr = $this->normalizeTime($tutor->start_time ?? null, '');
-                $tEndStr = $this->normalizeTime($tutor->end_time ?? null, '');
-                if (! $tStartStr || ! $tEndStr) {
-                    continue;
-                }
-
-                $tStart = Carbon::parse($day->toDateString() . ' ' . $tStartStr);
-                $tEnd = Carbon::parse($day->toDateString() . ' ' . $tEndStr);
-                if ($tEnd->lte($tStart)) {
-                    $tEnd->addDay();
-                }
-
-                if ($tEnd->gt($from) && $tStart->lt($to)) {
-                    $blocks[] = [
-                        'kind' => 'tutor',
-                        'label' => (string) ($tutor->subject ?: $tutor->name ?: 'რეპეტიტორი'),
-                        'start' => $tStart,
-                        'end' => $tEnd,
-                    ];
+                    if ($tEnd->gt($from) && $tStart->lt($to)) {
+                        $blocks[] = [
+                            'kind' => 'tutor',
+                            'label' => $label,
+                            'start' => $tStart,
+                            'end' => $tEnd,
+                        ];
+                    }
                 }
             }
 
             // წრეები / აქტივობები
             foreach ($activities as $activity) {
-                if (! $this->matchesDay($activity->days ?? $activity->schedule_days ?? null, $isoDay, $dayKey)) {
-                    continue;
-                }
+                $label = (string) ($activity->name ?: $activity->title ?: 'წრე / ჰობი');
+                foreach ($this->extractSlots($activity, $isoDay, $carbonDow, $dayKey) as [$aStartStr, $aEndStr]) {
+                    $aStart = Carbon::parse($day->toDateString() . ' ' . $aStartStr);
+                    $aEnd = Carbon::parse($day->toDateString() . ' ' . $aEndStr);
+                    if ($aEnd->lte($aStart)) {
+                        $aEnd->addDay();
+                    }
 
-                $aStartStr = $this->normalizeTime($activity->start_time ?? null, '');
-                $aEndStr = $this->normalizeTime($activity->end_time ?? null, '');
-                if (! $aStartStr || ! $aEndStr) {
-                    continue;
-                }
-
-                $aStart = Carbon::parse($day->toDateString() . ' ' . $aStartStr);
-                $aEnd = Carbon::parse($day->toDateString() . ' ' . $aEndStr);
-                if ($aEnd->lte($aStart)) {
-                    $aEnd->addDay();
-                }
-
-                if ($aEnd->gt($from) && $aStart->lt($to)) {
-                    $blocks[] = [
-                        'kind' => 'activity',
-                        'label' => (string) ($activity->name ?: $activity->title ?: 'წრე / ჰობი'),
-                        'start' => $aStart,
-                        'end' => $aEnd,
-                    ];
+                    if ($aEnd->gt($from) && $aStart->lt($to)) {
+                        $blocks[] = [
+                            'kind' => 'activity',
+                            'label' => $label,
+                            'start' => $aStart,
+                            'end' => $aEnd,
+                        ];
+                    }
                 }
             }
         }
@@ -166,6 +153,56 @@ class ScheduleService
     }
 
     /**
+     * იღებს კონკრეტული დღის (start, end) დროის წყვილებს მოდელის `schedule` სლოტებიდან ან `days` ველიდან.
+     *
+     * @return array<int, array{0: string, 1: string}>
+     */
+    private function extractSlots(object $model, int $isoDay, int $carbonDow, string $dayKey): array
+    {
+        $slots = [];
+
+        $rawSchedule = $model->schedule ?? null;
+        if (is_string($rawSchedule) && $rawSchedule !== '') {
+            $decoded = json_decode($rawSchedule, true);
+            if (is_array($decoded)) {
+                $rawSchedule = $decoded;
+            }
+        }
+
+        if (is_array($rawSchedule) && ! empty($rawSchedule)) {
+            foreach ($rawSchedule as $slot) {
+                if (! is_array($slot)) {
+                    continue;
+                }
+                $slotDay = $slot['day'] ?? $slot['day_of_week'] ?? null;
+                if ($slotDay === null || ! $this->matchesDay([$slotDay], $isoDay, $carbonDow, $dayKey)) {
+                    continue;
+                }
+                $s = $this->normalizeTime($slot['start'] ?? $slot['start_time'] ?? $slot['from'] ?? null, '');
+                $e = $this->normalizeTime($slot['end'] ?? $slot['end_time'] ?? $slot['to'] ?? null, '');
+                if ($s && $e) {
+                    $slots[] = [$s, $e];
+                }
+            }
+
+            if (! empty($slots)) {
+                return $slots;
+            }
+        }
+
+        $days = $model->days ?? $model->schedule_days ?? null;
+        if ($this->matchesDay($days, $isoDay, $carbonDow, $dayKey)) {
+            $s = $this->normalizeTime($model->start_time ?? null, '');
+            $e = $this->normalizeTime($model->end_time ?? null, '');
+            if ($s && $e) {
+                $slots[] = [$s, $e];
+            }
+        }
+
+        return $slots;
+    }
+
+    /**
      * @param  array<string, mixed>  $dayTimes
      * @param  array<int, mixed>  $schoolDays
      * @return array{0: string, 1: string}|null
@@ -202,19 +239,19 @@ class ScheduleService
         return null;
     }
 
-    private function matchesDay(mixed $days, int $isoDay, string $dayKey): bool
+    private function matchesDay(mixed $days, int $isoDay, int $carbonDow, string $dayKey): bool
     {
         if (! is_array($days) || empty($days)) {
             return false;
         }
 
-        return $this->isDayInList($days, $isoDay, $dayKey);
+        return $this->isDayInList($days, $isoDay, $dayKey, $carbonDow);
     }
 
     /**
      * @param  array<int, mixed>  $list
      */
-    private function isDayInList(array $list, int $isoDay, string $dayKey): bool
+    private function isDayInList(array $list, int $isoDay, string $dayKey, ?int $carbonDow = null): bool
     {
         $shortMap = [
             1 => ['mon', 'monday', '1'],
@@ -223,19 +260,23 @@ class ScheduleService
             4 => ['thu', 'thursday', '4'],
             5 => ['fri', 'friday', '5'],
             6 => ['sat', 'saturday', '6'],
-            7 => ['sun', 'sunday', '7'],
+            7 => ['sun', 'sunday', '7', '0'],
         ];
         $allowed = array_merge([$dayKey, (string) $isoDay, $isoDay], $shortMap[$isoDay] ?? []);
+        if ($carbonDow !== null) {
+            $allowed[] = $carbonDow;
+            $allowed[] = (string) $carbonDow;
+        }
 
         foreach ($list as $item) {
             if (is_bool($item)) {
                 continue;
             }
-            if (is_int($item) && $item === $isoDay) {
+            if (is_int($item) && in_array($item, $allowed, true)) {
                 return true;
             }
             $val = strtolower(trim((string) $item));
-            if ($val !== '' && in_array($val, $allowed, true)) {
+            if ($val !== '' && in_array($val, array_map(fn ($v) => strtolower((string) $v), $allowed), true)) {
                 return true;
             }
         }
@@ -262,6 +303,16 @@ class ScheduleService
 
     private function dayKey(int $isoDay): string
     {
-        return self::DAYS[$isoDay] ?? 'mon';
+        $keys = [
+            1 => 'mon',
+            2 => 'tue',
+            3 => 'wed',
+            4 => 'thu',
+            5 => 'fri',
+            6 => 'sat',
+            7 => 'sun',
+        ];
+
+        return $keys[$isoDay] ?? 'mon';
     }
 }

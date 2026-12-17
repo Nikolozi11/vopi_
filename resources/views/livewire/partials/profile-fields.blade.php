@@ -1,11 +1,31 @@
 @php
-    $days = \App\Services\ScheduleService::DAYS;
+    $days = [
+        1 => 'ორშაბათი',
+        2 => 'სამშაბათი',
+        3 => 'ოთხშაბათი',
+        4 => 'ხუთშაბათი',
+        5 => 'პარასკევი',
+        6 => 'შაბათი',
+        7 => 'კვირა',
+    ];
+    $shortDays = [
+        1 => 'ორშ',
+        2 => 'სამ',
+        3 => 'ოთხ',
+        4 => 'ხუთ',
+        5 => 'პარ',
+        6 => 'შაბ',
+        7 => 'კვი',
+    ];
     $in = 'w-full px-3 py-2 border rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors';
     $selectedDays = collect($school_days ?? [])->map(fn ($d) => (int) $d)->values()->all();
     $sortedDays = collect($selectedDays)->sort()->values()->all();
 @endphp
 
 <style>
+    @keyframes vp-slide { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+    .vp-err { animation: vp-slide .25s ease-out both; }
+
     .vp-day-pill {
         display: inline-flex;
         align-items: center;
@@ -78,6 +98,10 @@
     .vp-field-light::placeholder {
         color: #64748b !important;
     }
+
+    @media (prefers-reduced-motion: reduce) {
+        .vp-err { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+    }
 </style>
 
 {{-- სკოლა --}}
@@ -96,7 +120,7 @@
             <input type="checkbox" wire:model.live="custom_school_times" class="sr-only" aria-label="დრო დღეების მიხედვით">
             <span class="vp-toggle-track"></span>
             <span class="text-xs font-semibold" :class="darkMode ? 'text-slate-200' : 'text-slate-700'">
-                დღეების მიხედვით
+                დრო დღეების მიხედვით
             </span>
         </label>
     </div>
@@ -110,7 +134,7 @@
                       @if(! $isOn)
                           :class="darkMode ? 'bg-slate-900 text-slate-200 border-slate-700 hover:border-slate-500' : 'bg-white text-slate-700 border-slate-300 hover:border-slate-400'"
                       @endif>
-                    {{ mb_substr($label, 0, 3) }}
+                    {{ $shortDays[$n] ?? $label }}
                 </span>
             </label>
         @endforeach
@@ -121,12 +145,10 @@
             <div>
                 <span class="text-[11px] font-medium block mb-1" :class="darkMode ? 'text-slate-300' : 'text-slate-600'">იწყება</span>
                 <input type="time" wire:model="school_start_time" class="{{ $in }}" :class="darkMode ? 'vp-field-dark' : 'vp-field-light'">
-                @error('school_start_time') <span class="text-xs text-rose-500">{{ $message }}</span> @enderror
             </div>
             <div>
                 <span class="text-[11px] font-medium block mb-1" :class="darkMode ? 'text-slate-300' : 'text-slate-600'">მთავრდება</span>
                 <input type="time" wire:model="school_end_time" class="{{ $in }}" :class="darkMode ? 'vp-field-dark' : 'vp-field-light'">
-                @error('school_end_time') <span class="text-xs text-rose-500">{{ $message }}</span> @enderror
             </div>
         </div>
     @else
@@ -146,9 +168,6 @@
                         <div class="col-span-4">
                             <input type="time" wire:model="school_day_times.{{ $dNum }}.end" class="{{ $in }}" :class="darkMode ? 'vp-field-dark' : 'vp-field-light'">
                         </div>
-                        @error("school_day_times.$dNum.end")
-                            <span class="col-span-12 text-xs text-rose-500">{{ $message }}</span>
-                        @enderror
                     </div>
                 @endforeach
             @endif
@@ -191,7 +210,7 @@
                         <div wire:key="act-{{ $i }}-{{ $j }}" class="flex flex-wrap items-center gap-1.5">
                             <select wire:model="activities.{{ $i }}.schedule.{{ $j }}.day" class="{{ $in }} !w-auto" :class="darkMode ? 'vp-field-dark' : 'vp-field-light'">
                                 @foreach($days as $n => $label)
-                                    <option value="{{ $n }}">{{ mb_substr($label, 0, 3) }}</option>
+                                    <option value="{{ $n }}">{{ $shortDays[$n] ?? $label }}</option>
                                 @endforeach
                             </select>
                             <input type="time" wire:model="activities.{{ $i }}.schedule.{{ $j }}.start" class="{{ $in }} !w-auto flex-1 min-w-[6.5rem]" :class="darkMode ? 'vp-field-dark' : 'vp-field-light'">
@@ -201,7 +220,6 @@
                                 <button type="button" wire:click="removeSlot('activities', {{ $i }}, {{ $j }})" class="text-rose-500 font-bold px-1">&times;</button>
                             @endif
                         </div>
-                        @error("activities.$i.schedule.$j.end") <span class="text-xs text-rose-500 block">{{ $message }}</span> @enderror
                     @endforeach
                     <button type="button" wire:click="addSlot('activities', {{ $i }})" class="text-[11px] font-semibold" :class="darkMode ? 'text-indigo-400 hover:text-indigo-300' : 'text-indigo-600 hover:text-indigo-500'">+ კიდევ ერთი დღე</button>
                 </div>
@@ -244,7 +262,7 @@
                         <div wire:key="tut-{{ $i }}-{{ $j }}" class="flex flex-wrap items-center gap-1.5">
                             <select wire:model="tutors.{{ $i }}.schedule.{{ $j }}.day" class="{{ $in }} !w-auto" :class="darkMode ? 'vp-field-dark' : 'vp-field-light'">
                                 @foreach($days as $n => $label)
-                                    <option value="{{ $n }}">{{ mb_substr($label, 0, 3) }}</option>
+                                    <option value="{{ $n }}">{{ $shortDays[$n] ?? $label }}</option>
                                 @endforeach
                             </select>
                             <input type="time" wire:model="tutors.{{ $i }}.schedule.{{ $j }}.start" class="{{ $in }} !w-auto flex-1 min-w-[6.5rem]" :class="darkMode ? 'vp-field-dark' : 'vp-field-light'">
@@ -254,7 +272,6 @@
                                 <button type="button" wire:click="removeSlot('tutors', {{ $i }}, {{ $j }})" class="text-rose-500 font-bold px-1">&times;</button>
                             @endif
                         </div>
-                        @error("tutors.$i.schedule.$j.end") <span class="text-xs text-rose-500 block">{{ $message }}</span> @enderror
                     @endforeach
                     <button type="button" wire:click="addSlot('tutors', {{ $i }})" class="text-[11px] font-semibold" :class="darkMode ? 'text-indigo-400 hover:text-indigo-300' : 'text-indigo-600 hover:text-indigo-500'">+ კიდევ ერთი დღე</button>
                 </div>
@@ -262,3 +279,17 @@
         </div>
     @endif
 </div>
+
+@if ($errors->any())
+    <div class="vp-err flex items-start gap-3 rounded-2xl p-4 text-sm transition-colors border mt-4"
+         :class="darkMode ? 'bg-rose-950/60 border-rose-500/30 text-rose-200' : 'bg-rose-50 border-rose-200 text-rose-800'">
+        <svg class="w-5 h-5 shrink-0 mt-0.5 text-rose-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd" />
+        </svg>
+        <div class="space-y-1">
+            @foreach ($errors->all() as $error)
+                <p class="font-medium leading-snug">{{ $error }}</p>
+            @endforeach
+        </div>
+    </div>
+@endif
