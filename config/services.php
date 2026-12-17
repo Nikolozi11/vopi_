@@ -41,6 +41,12 @@ return [
         'model' => env('OPENROUTER_MODEL', 'anthropic/claude-3.5-sonnet'), // ან შენთვის სასურველი OpenRouter მოდელი
     ],
 
+    'groq' => [
+        'key' => env('GROQ_API_KEY'),
+        'model' => env('GROQ_MODEL', 'openai/gpt-oss-120b'),
+    ],
+
+
     'vapid' => [
         'public' => env('VAPID_PUBLIC_KEY'),
         'private' => env('VAPID_PRIVATE_KEY'),

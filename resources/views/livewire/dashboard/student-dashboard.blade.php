@@ -96,7 +96,6 @@
         .pd-grid { display: grid; gap: 1.25rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
         @media (min-width: 1024px) { .pd-grid { grid-template-columns: minmax(0, 1fr) 19rem; gap: 1.75rem; } .pd-wrap { padding: 2rem 2rem 0; } }
 
-        /* ზედა ზოლი */
         .pd-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; margin-bottom: 1.1rem; }
         .pd-hello { font-size: .85rem; color: var(--muted); }
         .pd-title { font-family: 'Noto Serif Georgian', Georgia, serif; font-weight: 700; font-size: clamp(1.6rem, 5vw, 2.4rem); line-height: 1.1; margin-top: .15rem; }
@@ -141,7 +140,6 @@
         .pd-cal { padding: .75rem; }
         @media (min-width: 640px) { .pd-cal { padding: 1.1rem; } }
 
-        /* ---------- თვე ---------- */
         .pd-dows { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
         .pd-dows span { text-align: center; font-size: .72rem; font-weight: 600; color: var(--muted); }
         .pd-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
@@ -170,7 +168,6 @@
             .pd-num { font-size: 1rem; }
         }
 
-        /* ---------- კვირა ---------- */
         .pd-wscale { display: grid; grid-template-columns: 4rem minmax(0, 1fr); margin-bottom: .35rem; }
         .pd-wscale div { position: relative; height: 1rem; }
         .pd-wscale span { position: absolute; transform: translateX(-50%); font-size: .68rem; color: var(--muted); }
@@ -187,7 +184,6 @@
         .pd-sg.done { opacity: .35; }
         .pd-wsum { font-size: .72rem; color: var(--muted); margin-top: .2rem; }
 
-        /* ---------- დღე ---------- */
         .pd-dayhead { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; margin-bottom: .8rem; flex-wrap: wrap; }
         .pd-dayhead b { font-family: 'Noto Serif Georgian', Georgia, serif; font-size: 1.25rem; }
         .pd-hint { font-size: .82rem; color: var(--muted); }
@@ -219,11 +215,10 @@
         .pd-legend span { display: inline-flex; align-items: center; gap: .35rem; }
         .pd-legend i { width: 9px; height: 9px; border-radius: 3px; background: var(--k); display: inline-block; }
 
-        /* ---------- გვერდითი პანელი ---------- */
         .pd-aside { display: grid; gap: 1rem; }
         .pd-h { font-weight: 700; font-size: .95rem; margin-bottom: .7rem; }
         .pd-progress { height: 8px; border-radius: 8px; background: var(--surface2); overflow: hidden; }
-        .pd-progress i { display: block; height: 100%; background: var(--brand); border-radius: 8px; transition: width .4s; }
+        .pd-progress i { display: block; height: 100%; background: var(--brand); border-radius: 8px; transition: width .22s ease; }
         .pd-next { display: flex; gap: .75rem; padding: .7rem; border-radius: 14px; border-left: 4px solid var(--k); background: var(--ks); width: 100%; text-align: left; }
         .pd-next b { display: block; font-size: .92rem; }
         .pd-next small { color: var(--muted); font-size: .78rem; }
@@ -246,7 +241,6 @@
         .pd-switch:checked::after { transform: translateX(1.3rem); }
         .pd-switch:focus-visible, .pd-ibtn:focus-visible, .pd-pill:focus-visible, .pd-cell:focus-visible, .pd-slot:focus-visible, .pd-ev:focus-visible, .pd-wrow:focus-visible, .pd-seg button:focus-visible, .pd-titem:focus-visible, .pd-admin-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
-        /* ---------- დავალებების სია ლაივ პროგრეს-ბარებით ---------- */
         .pd-tasklist { display: flex; flex-direction: column; gap: .65rem; max-height: 22rem; overflow-y: auto; padding-right: 2px; }
         .pd-titem { display: flex; flex-direction: column; gap: .45rem; padding: .7rem .75rem; border-radius: 14px; border-left: 4px solid var(--k); background: var(--ks); width: 100%; text-align: left; transition: transform .12s, filter .12s; }
         .pd-titem:hover { transform: translateY(-1px); filter: brightness(1.03); }
@@ -259,7 +253,6 @@
         .pd-badge-live { display: inline-flex; align-items: center; gap: 4px; font-size: .68rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(31,169,113,.16); color: var(--ok); }
         .pd-badge-live::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pd-pulse 1.2s infinite; }
 
-        /* ---------- ფანჯარა (sheet) ---------- */
         .pd-overlay { position: fixed; inset: 0; z-index: 9990; background: rgba(8,10,24,.55); display: flex; align-items: flex-end; justify-content: center; }
         .pd-sheet { width: 100%; max-width: 30rem; max-height: 94dvh; overflow-y: auto; background: var(--surface); color: var(--ink); border-radius: 26px 26px 0 0;
             padding: 1.1rem 1.1rem calc(1.25rem + env(safe-area-inset-bottom)); animation: pd-up .22s ease-out; }
@@ -289,7 +282,6 @@
         .pd-btn.danger { background: transparent; color: var(--danger); border: 1px solid var(--line); }
         .pd-warn { background: var(--warn-bg); color: var(--warn-ink); border-radius: 14px; padding: .8rem .9rem; font-size: .82rem; }
 
-        /* ---------- პროფესიონალური მოდალ-ალერტი ---------- */
         @keyframes pd-fade-in { from { opacity: 0; } to { opacity: 1; } }
         @keyframes pd-fade-out { from { opacity: 1; } to { opacity: 0; } }
         @keyframes pd-pop-in {
@@ -338,7 +330,6 @@
         .pd-modal-ok:hover { filter: brightness(1.08); }
         .pd-modal-ok:active { transform: scale(.97); }
 
-        /* ---------- ღილაკები და ჩატი ---------- */
         .pd-fabs { position: fixed; right: 1rem; bottom: calc(1.1rem + env(safe-area-inset-bottom)); z-index: 9980; display: flex; flex-direction: column; align-items: flex-end; gap: .7rem; }
         @media (min-width: 640px) { .pd-fabs { right: 1.5rem; bottom: 1.5rem; } }
         .pd-fab { height: 3.5rem; min-width: 3.5rem; padding: 0 1.1rem; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
@@ -360,7 +351,6 @@
         .pd-iconbtn { width: 2.4rem; height: 2.4rem; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; color: var(--muted); flex-shrink: 0; }
         .pd-iconbtn:hover { background: var(--surface2); color: var(--brand); }
 
-        /* ---------- მაღვიძარა (ზარი ეკრანზე) ---------- */
         .pd-alarm { position: fixed; inset: 0; z-index: 10000; background: rgba(8,10,24,.75); display: flex; align-items: center; justify-content: center; padding: 1rem; }
         .pd-alarm-box { width: 100%; max-width: 26rem; background: var(--surface); color: var(--ink); border-radius: 26px; padding: 1.4rem; text-align: center; box-shadow: 0 30px 80px -20px rgba(0,0,0,.7); animation: pd-ring 1s ease-in-out infinite; }
         @keyframes pd-ring { 0%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-1.5deg); } 20%, 40% { transform: rotate(1.5deg); } 50% { transform: rotate(0); } }
@@ -754,7 +744,16 @@
                 @foreach($chatHistory as $i => $msg)
                     <div wire:key="msg-{{ $i }}" class="pd-bubble {{ $msg['sender'] === 'user' ? 'user' : 'ai' }}">@if(!empty($msg['image']))<img src="{{ $msg['image'] }}" alt="გაგზავნილი ფოტო" style="display:block;border-radius:12px;margin-bottom:.5rem;max-height:10rem;width:auto">@endif{{ $msg['text'] }}</div>
                 @endforeach
-                <div wire:loading wire:target="sendMessageToAi" class="pd-bubble ai" style="color:var(--muted)">ვფიქრობ...</div>
+
+                <div id="vopi-ai-progress-wrap" wire:ignore class="pd-bubble ai" style="display:none;width:78%;max-width:18rem">
+                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:.78rem;font-weight:700;margin-bottom:.35rem">
+                        <span>ვამუშავებ დავალებას...</span>
+                        <span id="vopi-ai-pct-text">12%</span>
+                    </div>
+                    <div class="pd-progress" style="height:6px">
+                        <i id="vopi-ai-pct-bar" style="width:12%"></i>
+                    </div>
+                </div>
             </div>
 
             <div class="pd-chat-foot" x-data="voiceInput()">
@@ -776,8 +775,21 @@
                         <input type="file" accept="image/*" class="pd-sr" @change="pick($event)">
                     </label>
                     <button type="button" x-show="supported" @click="toggle()" :class="listening ? 'on' : ''" class="pd-iconbtn pd-mic" title="ხმით საუბარი" aria-label="ხმით საუბარი">{!! $ic($I['mic'], 'pd-ic') !!}</button>
-                    <input type="text" wire:model="aiMessage" wire:keydown.enter="sendMessageToAi" placeholder="ჩაწერე ან თქვი დავალება..." class="pd-field" style="min-width:0;padding:.6rem .8rem">
-                    <button type="button" wire:click="sendMessageToAi" wire:loading.attr="disabled" wire:target="sendMessageToAi,photo" class="pd-btn" style="width:2.6rem;height:2.6rem;flex-shrink:0;padding:0" aria-label="გაგზავნა">{!! $ic($I['send'], 'pd-ic') !!}</button>
+                    <input type="text"
+                           wire:model="aiMessage"
+                           @keydown.enter="if ($event.target.value.trim() !== '') window.vopiAiProgress.start()"
+                           wire:keydown.enter="sendMessageToAi"
+                           placeholder="ჩაწერე ან თქვი დავალება..."
+                           class="pd-field"
+                           style="min-width:0;padding:.6rem .8rem">
+                    <button type="button"
+                            @click="window.vopiAiProgress.start()"
+                            wire:click="sendMessageToAi"
+                            wire:loading.attr="disabled"
+                            wire:target="sendMessageToAi,photo"
+                            class="pd-btn"
+                            style="width:2.6rem;height:2.6rem;flex-shrink:0;padding:0"
+                            aria-label="გაგზავნა">{!! $ic($I['send'], 'pd-ic') !!}</button>
                 </div>
             </div>
         </div>
@@ -863,6 +875,54 @@
 
     {{-- სკრიპტები --}}
     <script>
+        window.vopiAiProgress = (() => {
+            let pct = 0;
+            let timer = null;
+            let hideTimer = null;
+
+            const render = () => {
+                const wrap = document.getElementById('vopi-ai-progress-wrap');
+                const txt = document.getElementById('vopi-ai-pct-text');
+                const bar = document.getElementById('vopi-ai-pct-bar');
+                const sc = document.getElementById('chat-scroll');
+
+                if (wrap) wrap.style.display = pct > 0 ? '' : 'none';
+                if (txt) txt.textContent = pct + '%';
+                if (bar) bar.style.width = pct + '%';
+                if (sc && pct > 0) sc.scrollTop = sc.scrollHeight;
+            };
+
+            return {
+                start() {
+                    clearTimeout(hideTimer);
+                    clearInterval(timer);
+                    pct = 12;
+                    render();
+
+                    timer = setInterval(() => {
+                        if (pct < 92) {
+                            pct += pct < 50 ? 9 : (pct < 80 ? 5 : 3);
+                            if (pct > 92) pct = 92;
+                            render();
+                        }
+                    }, 250);
+                },
+                done() {
+                    if (pct === 0 && !timer) return;
+                    clearInterval(timer);
+                    timer = null;
+                    pct = 100;
+                    render();
+
+                    clearTimeout(hideTimer);
+                    hideTimer = setTimeout(() => {
+                        pct = 0;
+                        render();
+                    }, 250);
+                },
+            };
+        })();
+
         function openMessengerApp(link) {
             const webUrl = link.getAttribute('href');
             const appUrl = link.getAttribute('data-app-url');
@@ -911,6 +971,7 @@
             Livewire.hook('morph.updated', () => {
                 const el = document.getElementById('chat-scroll');
                 if (el) el.scrollTop = el.scrollHeight;
+                window.vopiAiProgress.done();
             });
         });
 
@@ -1222,4 +1283,3 @@
         }
     </script>
 </div>
-```[cite: 8]

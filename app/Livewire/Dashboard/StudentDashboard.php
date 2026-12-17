@@ -4,6 +4,7 @@ namespace App\Livewire\Dashboard;
 
 use App\Models\Task;
 use App\Models\User;
+use App\Services\AiPlanner;
 use App\Services\RecurringScheduleService;
 use App\Services\ScheduleService;
 use Carbon\Carbon;
@@ -263,13 +264,20 @@ class StudentDashboard extends Component
         $this->photoThumb = null;
     }
 
-    public function sendMessageToAi(): void
+    public function sendMessageToAi(AiPlanner $planner): void
     {
-        if (trim($this->aiMessage) === '' && ! $this->photo) {
+        $userText = trim($this->aiMessage);
+        if ($userText === '' && ! $this->photo) {
             return;
         }
 
-        $userText = trim($this->aiMessage);
+        $imageDataUri = null;
+        if ($this->photo) {
+            $mime = $this->photo->getMimeType() ?: 'image/jpeg';
+            $data = base64_encode(file_get_contents($this->photo->getRealPath()));
+            $imageDataUri = "data:{$mime};base64,{$data}";
+        }
+
         $this->chatHistory[] = [
             'sender' => 'user',
             'text' => $userText !== '' ? $userText : 'ფოტო გაიგზავნა',
@@ -280,9 +288,18 @@ class StudentDashboard extends Component
         $this->photo = null;
         $this->photoThumb = null;
 
+        try {
+            /** @var User $user */
+            $user = Auth::user();
+            $reply = $planner->chat($user, $this->chatHistory, $imageDataUri);
+        } catch (\Throwable $e) {
+            logger()->error('AI Chat Error: ' . $e->getMessage());
+            $reply = 'სამწუხაროდ, AI-სთან დაკავშირება ვერ მოხერხდა. სცადე მოგვიანებით.';
+        }
+
         $this->chatHistory[] = [
             'sender' => 'ai',
-            'text' => 'დავალება მიღებულია.',
+            'text' => $reply,
         ];
     }
 
@@ -336,7 +353,55 @@ class StudentDashboard extends Component
             $warnings[] = $task->title . ' (' . Carbon::parse($task->start_time)->format('H:i') . '–' . Carbon::parse($task->end_time)->format('H:i') . ')';
         }
 
-        return $warnings;
+        /** @var User|null $user */
+        $user = Auth::user();
+        if ($user) {
+            $profile = $user->profile ?? (object) [
+                'avg_study_hours_per_day' => 2,
+                'avg_minutes_per_subject' => 45,
+                'school_start_time' => '08:30',
+                'school_end_time' => '14:30',
+            ];
+
+            $blocksByDay = $this->serviceBlocksByDay(
+                $user,
+                $startAt->copy()->startOfDay(),
+                $endAt->copy()->endOfDay(),
+                $profile
+            );
+
+            $cursor = $startAt->copy()->startOfDay();
+            $lastDay = $endAt->copy()->endOfDay();
+
+            while ($cursor->lte($lastDay)) {
+                $dayKey = $cursor->toDateString();
+                $dayStartMin = $dayKey === $startAt->toDateString()
+                    ? ($startAt->hour * 60 + $startAt->minute)
+                    : 0;
+                $dayEndMin = $dayKey === $endAt->toDateString()
+                    ? ($endAt->hour * 60 + $endAt->minute)
+                    : 24 * 60;
+
+                if ($dayKey !== $endAt->toDateString() && $dayEndMin === 0) {
+                    $dayEndMin = 24 * 60;
+                }
+
+                foreach ($blocksByDay->get($dayKey, []) as $blk) {
+                    $bsm = (int) ($blk['sm'] ?? 0);
+                    $bem = (int) ($blk['em'] ?? 0);
+                    if ($bsm < $dayEndMin && $bem > $dayStartMin) {
+                        $label = (string) ($blk['label'] ?? 'სკოლა');
+                        $fromStr = sprintf('%02d:%02d', intdiv($bsm, 60), $bsm % 60);
+                        $toStr = $bem >= 1440 ? '24:00' : sprintf('%02d:%02d', intdiv($bem, 60), $bem % 60);
+                        $warnings[] = "{$label} ({$fromStr}–{$toStr})";
+                    }
+                }
+
+                $cursor->addDay();
+            }
+        }
+
+        return array_values(array_unique($warnings));
     }
 
     /**
@@ -404,9 +469,9 @@ class StudentDashboard extends Component
     }
 
     /**
-     * @param  Collection<int, mixed>  $dayTasks
-     * @param  Collection<int, array<string, mixed>>  $dayVirtuals
-     * @param  array<int, array<string, mixed>>  $dayBlocks
+     * @param  Collection<int, mixed>  \$dayTasks
+     * @param  Collection<int, array<string, mixed>>  \$dayVirtuals
+     * @param  array<int, array<string, mixed>>  \$dayBlocks
      * @return Collection<int, array<string, mixed>>
      */
     protected function combinedMonthEntries(string $dayKey, Collection $dayTasks, Collection $dayVirtuals, array $dayBlocks): Collection
@@ -705,7 +770,7 @@ class StudentDashboard extends Component
     }
 
     /**
-     * @param  array<int, array<string, mixed>>  $items
+     * @param  array<int, array<string, mixed>>  \$items
      */
     protected function layoutIntervals(array &$items): void
     {
