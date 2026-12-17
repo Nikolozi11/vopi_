@@ -212,7 +212,7 @@ class Analytics extends Component
             ? DB::table('push_subscriptions')->pluck('user_id')->unique()->flip()
             : collect();
 
-        // აქტიური დღეები მთლიანად და არჩეულ პერიოდში ($from..$now)
+        // აქტიური დღეები (მხოლოდ რეალური მოქმედებებით: ივენთი, დავალება ან AI რეპორტი)
         $activeDaysAll = [];
         $activeDaysRange = [];
 
@@ -307,7 +307,7 @@ class Analytics extends Component
         $analyticsPct = $this->pct($analyticsUsersRange, $totalUsers);
         $schoolDaysPct = $this->pct($usersWithSchoolDays->count(), $totalUsers);
 
-        // დამატებული დავალებების მეტრიკები (მთავარი აქცენტი დამატებულ/შექმნილ საქმეებზეა)
+        // დამატებული დავალებების მეტრიკები (მთავარი აქცენტი დამატებულ დავალებებზე)
         $tasksRangeCollection = $tasks->filter(fn ($t) => $t->created_dt && $t->created_dt->gte($from));
         $tasksTotal = $tasks->count();
         $tasksRange = $tasksRangeCollection->count();
@@ -315,16 +315,12 @@ class Analytics extends Component
         $completedTasksTotal = $tasks->where('completed_bool', true)->count();
         $completedTasksRange = $tasksRangeCollection->where('completed_bool', true)->count();
 
-        // მსუბუქი მითითება: რამდენად აქტიურად ემატება დავალებები მომხმარებლებზე (შესრულებას ნაკლები ყურადღება ექცევა)
+        // რამდენად აქტიურად ემატება დავალებები (შესრულებას ნაკლები ყურადღება ექცევა)
         $completionPct = $totalUsers > 0
-            ? min(100, (int) round(($tasksRange / max(1, $totalUsers * 2)) * 100))
+            ? min(100, (int) round(($tasksRange / max(1, $totalUsers * 3)) * 100))
             : 0;
 
-        // ვინც დავალება დაამატა (არჩეულ პერიოდში, ან თუ პერიოდში ცარიელია — სულ ბაზაში)
         $usersWithTaskRange = $tasksRangeCollection->pluck('user_id')->filter()->unique();
-        $usersWithAnyTask = $tasks->pluck('user_id')->filter()->unique();
-
-        // AI აქტივობა
         $usersWithAiRange = $events
             ->whereIn('type', ['ai_message', 'task_ai'])
             ->filter(fn ($e) => $e->at->gte($from))
@@ -332,66 +328,51 @@ class Analytics extends Component
             ->filter()
             ->unique();
 
-        // უფრო რბილი დაბრუნების/აქტიურობის ზღვარი: 1+ დღე აქტიური არჩეულ პერიოდში ან ბაზაში
-        $usersReturnedRange = collect($activeDaysRange)
-            ->filter(fn ($d) => count($d) >= 1)
-            ->keys();
-
-        $usersHabitRange = collect($activeDaysRange)
+        // მინიმუმ 2 დღე აქტიური პერიოდში (ან 1 დღე + დავალება/AI)
+        $usersReturned2PlusRange = collect($activeDaysRange)
             ->filter(fn ($d) => count($d) >= 2)
             ->keys();
 
-        // „რეალურად იყენებს“ — მეტ მომხმარებელს მოიცავს: საკმარისია დავალების დამატება, AI, პროფილი, Push ან აქტიური დღე
+        $usersHabit4PlusRange = collect($activeDaysRange)
+            ->filter(fn ($d) => count($d) >= 4)
+            ->keys();
+
+        // „რეალურად იყენებს“ — მხოლოდ მაშინ, თუ პერიოდში აქვს რეალური მოქმედება (დავალება, AI ან აქტიურობა/Push)
         $realNeedUserIds = $users->filter(function ($u) use (
             $usersWithTaskRange,
-            $usersWithAnyTask,
-            $usersWithAiRange,
-            $usersReturnedRange,
-            $pushUsers,
-            $profiles
+            $usersWithAiRange,$usersReturned2PlusRange,
+            $pushUsers,$activeDaysRange
         ) {
-            return $usersWithTaskRange->contains($u->id)
-                || $usersWithAnyTask->contains($u->id)
-                || $usersWithAiRange->contains($u->id)
-                || $usersReturnedRange->contains($u->id)
-                || $pushUsers->has($u->id)
-                || $profiles->has($u->id);
+            $hasCoreAction =$usersWithTaskRange->contains($u->id) ||$usersWithAiRange->contains($u->id);$hasActivityInRange = isset($activeDaysRange[$u->id]) && count($activeDaysRange[$u->id]) > 0;
+            $hasOngoingSignal = $usersReturned2PlusRange->contains($u->id)
+                || ($pushUsers->has($u->id) &&$hasActivityInRange);
+
+            return $hasCoreAction ||$hasOngoingSignal;
         })->pluck('id');
 
-        $activationPct = $this->pct($usersWithTaskRange->count(), $totalUsers);
-        $returnPct = $this->pct($usersReturnedRange->count(), $totalUsers);
-        $habitPct = $this->pct($usersHabitRange->count(), $totalUsers);
-        $pushPct = $this->pct($pushUsers->count(), $totalUsers);
-        $realNeedPct = $this->pct($realNeedUserIds->count(), $totalUsers);
-        $aiSharePct = $this->pct($aiTasksRange, max(1, $aiTasksRange + $manualTasksRange));
+        $activationPct = $this->pct($usersWithTaskRange->count(), $totalUsers);$returnPct = $this->pct($usersReturned2PlusRange->count(), $totalUsers);$habitPct = $this->pct($usersHabit4PlusRange->count(), $totalUsers);$pushPct = $this->pct($pushUsers->count(), $totalUsers);$realNeedPct = $this->pct($realNeedUserIds->count(), $totalUsers);$aiSharePct = $this->pct($aiTasksRange, max(1, $aiTasksRange +$manualTasksRange));
 
-        // უფრო კეთილგანწყობილი და მზარდი შეფასების ბანერი
-        if ($totalUsers === 0) {
-            $verdictTitle = 'ჯერ მონაწილეები არ არიან';
-            $verdictText = 'როგორც კი პირველი მომხმარებლები დარეგისტრირდებიან და დავალებებს დაამატებენ, აქ გამოჩნდება პლატფორმის ჩართულობა.';
+        if ($totalUsers === 0) {$verdictTitle = 'ჯერ მონაწილეები არ არიან';
+            $verdictText = 'როგორც კი პირველი სტუდენტები/მოსწავლეები დარეგისტრირდებიან და დავალებებს დაამატებენ, აქ გამოჩნდება სჭირდებათ თუ არა პლატფორმა.';
             $verdictTone = 'warn';
-        } elseif ($realNeedPct >= 35 || $activationPct >= 30 || $returnPct >= 35) {
-            $verdictTitle = 'კარგი დინამიკა: მომხმარებლები აქტიურად იყენებენ პლატფორმას';
-            $verdictText = "მონაწილეთა {$realNeedPct}% ჩართულია დავალებების დამატებაში, AI-ში ან ყოველდღიურ აქტივობაში ({$this->range} დღის ჭრილში). დამატებული საქმეების რაოდენობა კარგ ჩართულობას აჩვენებს.";
+        } elseif ($realNeedPct >= 35 && $returnPct >= 20) {$verdictTitle = 'კარგი დინამიკა: მომხმარებლები აქტიურად იყენებენ პლატფორმას';
+            $verdictText = "მონაწილეთა {$realNeedPct}% აქტიურად ქმნის დავალებებს, იყენებს AI-ს ან ბრუნდება ({$this->range} დღის ჭრილში). დამატებული საქმეების დინამიკა დადებითია.";
             $verdictTone = 'good';
-        } elseif ($tasksTotal > 0 || $activeRange > 0) {
-            $verdictTitle = 'სტაბილური ჩართულობა და ზრდის პოტენციალი';
-            $verdictText = "პლატფორმაზე უკვე არის დამატებული დავალებები ({$tasksTotal}) და აქტიური მომხმარებლები ({$activeRange}). დავალებების დამატებისა და AI-ს გამოყენების წახალისებით ეს მაჩვენებელი კიდევ უფრო გაიზრდება.";
-            $verdictTone = 'good';
+        } elseif ($activationPct >= 30 || $realNeedPct >= 25) {$verdictTitle = 'საშუალო შედეგი: ნაწილი იყენებს, ნაწილს ჩართვა აკლია';
+            $verdictText = "დავალებას ქმნის {$activationPct}%, ხოლო აქტიურ ჩართულობას აჩვენებს {$realNeedPct}%. ახალი მომხმარებლების დავალებების დამატებაში ჩართვა შედეგს გაზრდის.";
+            $verdictTone = 'warn';
         } else {
-            $verdictTitle = 'საწყისი ტესტირება: მეტი აქტივობა და დავალებები სჭირდება';
-            $verdictText = "ჯერ მხოლოდ {$realNeedPct}% აჩვენებს აქტივობას ({$this->range} დღის ჭრილში). დაამატე პირველი დავალებები ან გაუზიარე ბმული ახალ მომხმარებლებს.";
-            $verdictTone = 'warn';
+            $verdictTitle = 'დაბალი ჩართულობა: მეტი აქტივობა და უკუკავშირი სჭირდება';
+            $verdictText = "ჯერ მხოლოდ {$realNeedPct}% აჩვენებს აქტიურ გამოყენებას ({$this->range} დღის ჭრილში). ბევრ მონაწილეს მოქმედება ჯერ არ აქვს შესრულებული.";
+            $verdictTone = 'bad';
         }
 
         $series = [];
-        for ($d = $from->copy(); $d->lte($today); $d->addDay()) {
-            $key = $d->toDateString();
-            $series[] = [
+        for ($d =$from->copy(); $d->lte($today); $d->addDay()) {$key = $d->toDateString();$series[] = [
                 'date' => $d->copy(),
                 'active' => collect($activeDaysAll)->filter(fn ($days) => isset($days[$key]))->count(),
-                'tasks' => $tasks->filter(fn ($t) => $t->created_dt && $t->created_dt->toDateString() === $key)->count(),
-                'signups' => $users->filter(fn ($u) => $u->created_at && $u->created_at->toDateString() === $key)->count(),
+                'tasks' => $tasks->filter(fn ($t) => $t->created_dt && $t->created_dt->toDateString() ===$key)->count(),
+                'signups' => $users->filter(fn ($u) =>$u->created_at && $u->created_at->toDateString() ===$key)->count(),
             ];
         }
 
@@ -410,17 +391,15 @@ class Analytics extends Component
         ];
 
         $features = [];
-        foreach ($featureMap as $type => $label) {
-            $features[] = [
+        foreach ($featureMap as$type => $label) {$features[] = [
                 'label' => $label,
-                'inRange' => $evCount($type, $from),
-                'last30' => $evCount($type, $since30),
+                'inRange' => $evCount($type,$from),
+                'last30' => $evCount($type,$since30),
                 'total' => $evCount($type),
             ];
         }
 
-        if ($hasAnalyticsReports) {
-            $features[] = [
+        if ($hasAnalyticsReports) {$features[] = [
                 'label' => 'AI ანალიტიკის რეპორტები',
                 'inRange' => $analyticsReportsRange,
                 'last30' => $analyticsReports30,
@@ -435,57 +414,39 @@ class Analytics extends Component
         }
 
         $rows = $users->map(function ($u) use (
-            $tasks,
-            $events,
-            $analyticsReports,
-            $activeDaysRange,
-            $pushUsers,
-            $profiles,
-            $realNeedUserIds,
-            $from
+            $tasks,$events,
+            $analyticsReports,$activeDaysRange,
+            $pushUsers,$profiles,
+            $realNeedUserIds,$from
         ) {
-            $uTasksRange = $tasks->where('user_id', $u->id)->filter(fn ($t) => $t->created_dt && $t->created_dt->gte($from));
-            $uTasksAll = $tasks->where('user_id', $u->id);
-            $uEventsRange = $events->where('user_id', $u->id)->filter(fn ($e) => $e->at->gte($from));
-            $uReportsRange = $analyticsReports->where('user_id', $u->id)->filter(fn ($r) => $r->at->gte($from));
+            $uTasksRange =$tasks->where('user_id', $u->id)->filter(fn ($t) => $t->created_dt && $t->created_dt->gte($from));
+            $uEventsRange =$events->where('user_id', $u->id)->filter(fn ($e) => $e->at->gte($from));
+            $uReportsRange =$analyticsReports->where('user_id', $u->id)->filter(fn ($r) => $r->at->gte($from));
 
-            $taskCnt = $uTasksRange->count() > 0 ? $uTasksRange->count() : $uTasksAll->count();
-            $doneCnt = $uTasksRange->count() > 0
-                ? $uTasksRange->where('completed_bool', true)->count()
-                : $uTasksAll->where('completed_bool', true)->count();
-            $aiCnt = $uEventsRange->whereIn('type', ['ai_message', 'task_ai'])->count() + $uReportsRange->count();
-            $daysCnt = count($activeDaysRange[$u->id] ?? []);
-            $hasPush = $pushUsers->has($u->id);
-            $hasProfile = $profiles->has($u->id);
-            $isRealNeed = $realNeedUserIds->contains($u->id);
+            $taskCnt = $uTasksRange->count();$doneCnt = $uTasksRange->where('completed_bool', true)->count();$aiCnt = $uEventsRange->whereIn('type', ['ai_message', 'task_ai'])->count() +$uReportsRange->count();
+            $daysCnt = count($activeDaysRange[$u->id] ?? []);$hasPush = $pushUsers->has($u->id);
+            $hasProfile =$profiles->has($u->id);$isRealNeed = $realNeedUserIds->contains($u->id);
 
-            $lastActivity = collect([
-                $events->where('user_id', $u->id)->max('at'),
-                $analyticsReports->where('user_id', $u->id)->max('at'),
-                $tasks->where('user_id', $u->id)->max('created_dt'),
-                $u->created_at,
+            $lastActivity = collect([$events->where('user_id', $u->id)->max('at'),$analyticsReports->where('user_id', $u->id)->max('at'),$tasks->where('user_id', $u->id)->max('created_dt'),$u->created_at,
             ])->filter()->max();
 
-            // შესრულებულს მხოლოდ მცირე ბონუსი (0.5), ხოლო დამატებულ დავალებებს, დღეებს და AI-ს მაღალი წონა
-            $needScore = ($taskCnt * 4)
+            // შესრულებულს მხოლოდ მცირე წონა (0.5); დამატებულ დავალებებს, დღეებს და AI-ს მეტი წონა
+            $needScore = ($taskCnt * 3)
                 + ($doneCnt * 0.5)
-                + ($daysCnt * 4)
-                + ($aiCnt * 3)
-                + ($hasPush ? 3 : 0)
-                + ($hasProfile ? 2 : 0);
+                + ($daysCnt * 3)
+                + ($aiCnt * 2)
+                + ($hasPush ? 1.5 : 0);
 
-            if ($isRealNeed) {
-                $statusLabel = 'აქტიური / იყენებს';
+            if ($isRealNeed) {$statusLabel = 'რეალურად იყენებს';
                 $statusType = 'real_need';
-            } elseif ($taskCnt > 0 || $daysCnt > 0 || $aiCnt > 0 || $uEventsRange->count() > 0) {
-                $statusLabel = 'აქტიური / იყენებს';
-                $statusType = 'real_need';
+            } elseif ($taskCnt > 0 ||$daysCnt > 0 || $aiCnt > 0 ||$uEventsRange->count() > 0 || $hasProfile) {$statusLabel = 'მხოლოდ მოსინჯა';
+                $statusType = 'tried_once';
             } else {
                 $statusLabel = 'უმოქმედოა';
                 $statusType = 'inactive';
             }
 
-            $role = $u->role ?: 'student';
+            $role =$u->role ?: 'student';
 
             return [
                 'id' => $u->id,
@@ -507,13 +468,12 @@ class Analytics extends Component
             ];
         });
 
-        if ($this->filter !== 'all') {
-            $rows = $rows->filter(fn ($r) => $r['status_type'] === $this->filter);
+        if ($this->filter !== 'all') {$rows = $rows->filter(fn ($r) => $r['status_type'] ===$this->filter);
         }
 
         if ($this->search !== '') {
             $q = mb_strtolower(trim($this->search));
-            $rows = $rows->filter(fn ($r) => str_contains(mb_strtolower($r['name'] . ' ' . $r['email']), $q));
+            $rows =$rows->filter(fn ($r) => str_contains(mb_strtolower($r['name'] . ' ' . $r['email']),$q));
         }
 
         $rows = $rows->sortByDesc(function ($r) {
@@ -521,12 +481,10 @@ class Analytics extends Component
         })->values();
 
         $inspected = null;
-        if ($this->selectedUserId) {
-            $foundUser = $users->firstWhere('id', $this->selectedUserId);
-            if ($foundUser) {
-                $inspected = [
+        if ($this->selectedUserId) {$foundUser = $users->firstWhere('id',$this->selectedUserId);
+            if ($foundUser) {$inspected = [
                     'user' => $foundUser,
-                    'events' => $events->where('user_id', $foundUser->id)->sortByDesc('at')->take(15),
+                    'events' => $events->where('user_id',$foundUser->id)->sortByDesc('at')->take(15),
                 ];
             }
         }
@@ -548,7 +506,7 @@ class Analytics extends Component
                 'activeRange' => $activeRange,
                 'tasksTotal' => $tasksTotal,
                 'tasksRange' => $tasksRange,
-                'completedTasks' => $tasksRange > 0 ? $completedTasksRange : $completedTasksTotal,
+                'completedTasks' => $tasksRange > 0 ? $completedTasksRange :$completedTasksTotal,
                 'completionPct' => $completionPct,
                 'activationPct' => $activationPct,
                 'returnPct' => $returnPct,
@@ -564,9 +522,9 @@ class Analytics extends Component
                 'alarmDone' => $alarmDoneRange,
                 'alarmNotDone' => $alarmNotDoneRange,
                 'taskDoneEvents' => $taskDoneEventsRange,
-                'planBasicUsers' => $uniquePlanUsers('plan_click_basic', $from),
-                'planPlusUsers' => $uniquePlanUsers('plan_click_plus', $from),
-                'planProUsers' => $uniquePlanUsers('plan_click_pro', $from),
+                'planBasicUsers' => $uniquePlanUsers('plan_click_basic',$from),
+                'planPlusUsers' => $uniquePlanUsers('plan_click_plus',$from),
+                'planProUsers' => $uniquePlanUsers('plan_click_pro',$from),
             ],
             'series' => $series,
             'features' => $features,

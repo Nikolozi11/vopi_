@@ -1,3 +1,161 @@
+ => $analyticsReportsRange,
+                'last30' => $analyticsReports30,
+                'total' => $analyticsReportsTotal,
+            ];
+            $features[] = [
+                'label' => 'AI ანალიტიკის ხელით განახლება',
+                'inRange' => $analyticsRefreshesRange,
+                'last30' => $analyticsRefreshes30,
+                'total' => $analyticsRefreshesTotal,
+            ];
+        }
+
+        $rows = $users->map(function ($u) use (
+            $tasks,
+            $events,
+            $analyticsReports,
+            $activeDaysRange,
+            $pushUsers,
+            $profiles,
+            $realNeedUserIds,
+            $from
+        ) {
+            $uTasksRange = $tasks->where('user_id', $u->id)->filter(fn ($t) => $t->created_dt && $t->created_dt->gte($from));
+            $uEventsRange = $events->where('user_id', $u->id)->filter(fn ($e) => $e->at->gte($from));
+            $uReportsRange = $analyticsReports->where('user_id', $u->id)->filter(fn ($r) => $r->at->gte($from));
+
+            $taskCnt = $uTasksRange->count();
+            $doneCnt = $uTasksRange->where('completed_bool', true)->count();
+            $aiCnt = $uEventsRange->whereIn('type', ['ai_message', 'task_ai'])->count() + $uReportsRange->count();
+            $daysCnt = count($activeDaysRange[$u->id] ?? []);
+            $hasPush = $pushUsers->has($u->id);
+            $hasProfile = $profiles->has($u->id);
+            $isRealNeed = $realNeedUserIds->contains($u->id);
+
+            $lastActivity = collect([
+                $events->where('user_id', $u->id)->max('at'),
+                $analyticsReports->where('user_id', $u->id)->max('at'),
+                $tasks->where('user_id', $u->id)->max('created_dt'),
+                $u->created_at,
+            ])->filter()->max();
+
+            // შესრულებულს მხოლოდ მცირე წონა (0.5); დამატებულ დავალებებს, დღეებს და AI-ს მეტი წონა
+            $needScore = ($taskCnt * 3)
+                + ($doneCnt * 0.5)
+                + ($daysCnt * 3)
+                + ($aiCnt * 2)
+                + ($hasPush ? 1.5 : 0);
+
+            if ($isRealNeed) {
+                $statusLabel = 'რეალურად იყენებს';
+                $statusType = 'real_need';
+            } elseif ($taskCnt > 0 || $daysCnt > 0 || $aiCnt > 0 || $uEventsRange->count() > 0 || $hasProfile) {
+                $statusLabel = 'მხოლოდ მოსინჯა';
+                $statusType = 'tried_once';
+            } else {
+                $statusLabel = 'უმოქმედოა';
+                $statusType = 'inactive';
+            }
+
+            $role = $u->role ?: 'student';
+
+            return [
+                'id' => $u->id,
+                'name' => $u->name,
+                'email' => $u->email,
+                'role' => $role,
+                'role_label' => $this->roleLabels[$role] ?? $role,
+                'joined' => $u->created_at,
+                'has_push' => $hasPush,
+                'has_profile' => $hasProfile,
+                'tasks' => $taskCnt,
+                'done' => $doneCnt,
+                'ai' => $aiCnt,
+                'days' => $daysCnt,
+                'last' => $lastActivity,
+                'need_score' => $needScore,
+                'status_label' => $statusLabel,
+                'status_type' => $statusType,
+            ];
+        });
+
+        if ($this->filter !== 'all') {
+            $rows = $rows->filter(fn ($r) => $r['status_type'] === $this->filter);
+        }
+
+        if ($this->search !== '') {
+            $q = mb_strtolower(trim($this->search));
+            $rows = $rows->filter(fn ($r) => str_contains(mb_strtolower($r['name'] . ' ' . $r['email']), $q));
+        }
+
+        $rows = $rows->sortByDesc(function ($r) {
+            return $this->sort === 'last' ? ($r['last']?->timestamp ?? 0) : ($r[$this->sort] ?? 0);
+        })->values();
+
+        $inspected = null;
+        if ($this->selectedUserId) {
+            $foundUser = $users->firstWhere('id', $this->selectedUserId);
+            if ($foundUser) {
+                $inspected = [
+                    'user' => $foundUser,
+                    'events' => $events->where('user_id', $foundUser->id)->sortByDesc('at')->take(15),
+                ];
+            }
+        }
+
+        return view('livewire.admin.analytics', [
+            'verdictTitle' => $verdictTitle,
+            'verdictText' => $verdictText,
+            'verdictTone' => $verdictTone,
+            'summary' => [
+                'totalUsers' => $totalUsers,
+                'signupsToday' => $signupsToday,
+                'signups7d' => $signups7d,
+                'signups14d' => $signups14d,
+                'signups30d' => $signups30d,
+                'signupsRange' => $signupsRange,
+                'activeToday' => $activeToday,
+                'active7d' => $active7d,
+                'active30d' => $active30d,
+                'activeRange' => $activeRange,
+                'tasksTotal' => $tasksTotal,
+                'tasksRange' => $tasksRange,
+                'completedTasks' => $tasksRange > 0 ? $completedTasksRange : $completedTasksTotal,
+                'completionPct' => $completionPct,
+                'activationPct' => $activationPct,
+                'returnPct' => $returnPct,
+                'habitPct' => $habitPct,
+                'pushPct' => $pushPct,
+                'analyticsPct' => $analyticsPct,
+                'analyticsUsersCount' => $analyticsUsersRange,
+                'schoolDaysPct' => $schoolDaysPct,
+                'realNeedCount' => $realNeedUserIds->count(),
+                'realNeedPct' => $realNeedPct,
+                'aiSharePct' => $aiSharePct,
+                'aiMessages' => $aiMessagesRange,
+                'alarmDone' => $alarmDoneRange,
+                'alarmNotDone' => $alarmNotDoneRange,
+                'taskDoneEvents' => $taskDoneEventsRange,
+                'planBasicUsers' => $uniquePlanUsers('plan_click_basic', $from),
+                'planPlusUsers' => $uniquePlanUsers('plan_click_plus', $from),
+                'planProUsers' => $uniquePlanUsers('plan_click_pro', $from),
+            ],
+            'series' => $series,
+            'features' => $features,
+            'rows' => $rows,
+            'inspected' => $inspected,
+            'hasEvents' => $hasEvents,
+            'since' => $events->min('at'),
+        ])->layout('layouts.app');
+    }
+}
+```[cite: 4]
+
+---
+
+### 2. `analytics.blade.php`
+
+```blade
 @php
     $months = ['იან','თებ','მარ','აპრ','მაი','ივნ','ივლ','აგვ','სექ','ოქტ','ნოე','დეკ'];
     $eventNames = [
@@ -236,7 +394,7 @@
             <div>
                 <h1 class="ad-title">სჭირდებათ თუ არა Vopi?</h1>
                 <p class="ad-sub">
-                    მარტივი დაკვირვება პროტოტიპზე ({{ $range }} დღის ჭრილში): მთავარი აქცენტი დამატებულ დავალებებსა და აქტივობაზეა.
+                    მარტივი დაკვირვება პროტოტიპზე ({{ $range }} დღის ჭრილში): აქცენტი დამატებულ დავალებებზე და აქტივობაზეა, უმოქმედო მომხმარებლები გამოყოფილია.
                     @if($since)
                         · მოვლენების ჩაწერა: <b>{{ $since->day }} {{ $months[$since->month - 1] }}</b>-დან.
                     @endif
@@ -291,26 +449,26 @@
 
         <div class="ad-grid ad-g4 ad-sec">
             <div class="ad-card ad-kpi">
-                <span>აქტიური მომხმარებელი ({{ $range }}დ)</span>
-                <b class="{{ $summary['realNeedPct'] >= 30 ? 'good' : 'warn' }}">{{ $summary['realNeedPct'] }}% <span style="font-size:.92rem">({{ $summary['realNeedCount'] }}/{{ $summary['totalUsers'] }})</span></b>
-                <p class="ad-explain">ვინც დაამატა დავალება, გამოიყენა AI, აქტიური იყო ან ჩართო პროფილი/Push.</p>
+                <span>რეალურად იყენებს ({{ $range }}დ)</span>
+                <b class="{{ $summary['realNeedPct'] >= 35 ? 'good' : ($summary['realNeedPct'] >= 20 ? 'warn' : 'bad') }}">{{ $summary['realNeedPct'] }}% <span style="font-size:.92rem">({{ $summary['realNeedCount'] }}/{{ $summary['totalUsers'] }})</span></b>
+                <p class="ad-explain">ვინც დაამატა დავალება, გამოიყენა AI, ან აქტიური იყო ბოლო {{ $range }} დღეში.</p>
             </div>
 
             <div class="ad-card ad-kpi">
                 <span>დავალება დაამატა ({{ $range }}დ)</span>
-                <b class="{{ $summary['activationPct'] >= 30 ? 'good' : 'warn' }}">{{ $summary['activationPct'] }}%</b>
-                <p class="ad-explain">მომხმარებელთა წილი, ვინც ბოლო {{ $range }} დღეში დავალება დაამატა (სულ დამატებულია: {{ $summary['tasksTotal'] }}).</p>
+                <b class="{{ $summary['activationPct'] >= 35 ? 'good' : 'warn' }}">{{ $summary['activationPct'] }}%</b>
+                <p class="ad-explain">მომხმარებელთა წილი, ვინც დაამატა მინიმუმ 1 დავალება ბოლო {{ $range }} დღეში (სულ: {{ $summary['tasksTotal'] }}).</p>
             </div>
 
             <div class="ad-card ad-kpi">
-                <span>აქტიური დღეები ({{ $range }}დ)</span>
-                <b class="{{ $summary['returnPct'] >= 30 ? 'good' : 'warn' }}">{{ $summary['returnPct'] }}%</b>
-                <p class="ad-explain">მომხმარებლები, რომლებიც {{ $range }} დღის პერიოდში აქტიურად იყენებდნენ პლატფორმას.</p>
+                <span>2+ დღე აქტიური ({{ $range }}დ)</span>
+                <b class="{{ $summary['returnPct'] >= 25 ? 'good' : 'warn' }}">{{ $summary['returnPct'] }}%</b>
+                <p class="ad-explain">მინიმუმ 2 სხვადასხვა დღეს აქტიური მონაწილეები ბოლო {{ $range }} დღეში.</p>
             </div>
 
             <div class="ad-card ad-kpi">
-                <span>დამატების ინტენსივობა ({{ $range }}დ)</span>
-                <b class="{{ $summary['completionPct'] >= 30 ? 'good' : 'warn' }}">{{ $summary['completionPct'] }}%</b>
+                <span>დამატების ტემპი ({{ $range }}დ)</span>
+                <b class="{{ $summary['completionPct'] >= 35 ? 'good' : 'warn' }}">{{ $summary['completionPct'] }}%</b>
                 <p class="ad-explain">ახალი დამატებული დავალებები: <b>{{ $summary['tasksRange'] }}</b> (სულ ბაზაში: {{ $summary['tasksTotal'] }}; შესრულებული: {{ $summary['completedTasks'] }}).</p>
             </div>
         </div>
@@ -368,7 +526,7 @@
                     • AI ანალიტიკით ({{ $range }}დ) ისარგებლა <b>{{ $summary['analyticsPct'] }}%</b>-მა ({{ $summary['analyticsUsersCount'] }}/{{ $summary['totalUsers'] }}) ·
                     • სასწავლო დღეები მითითებული აქვს <b>{{ $summary['schoolDaysPct'] }}%</b>-ს ·
                     • AI დავალებების წილი ({{ $range }}დ): <b>{{ $summary['aiSharePct'] }}%</b> ({{ $summary['aiMessages'] }} AI შეტყობინება) ·
-                    • 2+ დღე აქტიური ({{ $range }}დ): <b>{{ $summary['habitPct'] }}%</b>.
+                    • 4+ დღე აქტიური ({{ $range }}დ): <b>{{ $summary['habitPct'] }}%</b>.
                 </p>
             </div>
 
@@ -390,7 +548,7 @@
                 </div>
 
                 <h3 class="ad-h" style="margin-top:1.15rem">დამატებული დავალებები დღეების მიხედვით ({{ $range }} დღე)</h3>
-                <p class="ad-explain">დამატებული საქმეების დინამიკა დღეების მიხედვით — მთავარი მაჩვენებელი იმისა, რომ საქმეები იგეგმება.</p>
+                <p class="ad-explain">დამატებული საქმეების დინამიკა დღეების მიხედვით.</p>
                 {!! $bars(array_column($series, 'tasks'), $labelsDays, 'c') !!}
                 <div class="ad-axis">
                     <span>{{ $labelsDays[0] ?? '' }}</span>
@@ -411,7 +569,8 @@
                 <input type="search" class="ad-search" wire:model.live.debounce.250ms="search" placeholder="მოძებნე სახელით ან მეილით...">
                 @foreach([
                     'all' => 'ყველა',
-                    'real_need' => 'აქტიური / იყენებს',
+                    'real_need' => 'რეალურად იყენებს',
+                    'tried_once' => 'მხოლოდ მოსინჯა',
                     'inactive' => 'უმოქმედოა',
                 ] as $key => $label)
                     <button type="button" wire:click="setFilter('{{ $key }}')" class="ad-chip {{ $filter === $key ? 'on' : '' }}">{{ $label }}</button>
@@ -437,7 +596,7 @@
                         <tr>
                             <th>მონაწილე</th>
                             <th>როლი</th>
-                            <th>სტატუსი</th>
+                            <th>შეფასება</th>
                             <th class="n">დამატებული</th>
                             <th class="n">შესრულდა</th>
                             <th class="n">აქტიური დღე</th>
